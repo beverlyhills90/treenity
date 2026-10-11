@@ -15,7 +15,9 @@ endif
 
 all mac: build/build.ninja
 	cmake --build build
-	mv build/treenity .
+	mv build/server .
+	mv build/client .
+	
 
 build/build.ninja: CMakeLists.txt Makefile
 	cmake -S . -B build -G Ninja \
@@ -26,9 +28,21 @@ build/build.ninja: CMakeLists.txt Makefile
 clean:
 	rm -rf build
 
+re:
+	$(MAKE) fclean
+	$(MAKE) all
+
+re-mac:
+	$(MAKE) fclean
+	$(MAKE) mac
+
 fclean:
 	rm -rf build
-	rm -rf treenity
+	rm -rf server
+	rm -rf client
 
+test: build/build.ninja
+	cmake --build build --target tests
+	ctest --test-dir build --output-on-failure --no-tests=error
 
-.PHONY: all mac clean fclean
+.PHONY: all mac clean fclean re re-mac test
