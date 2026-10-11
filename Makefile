@@ -27,6 +27,8 @@ build/build.ninja: CMakeLists.txt Makefile
 
 clean:
 	rm -rf build
+	rm -rf server
+	rm -rf client
 
 re:
 	$(MAKE) fclean
@@ -35,11 +37,6 @@ re:
 re-mac:
 	$(MAKE) fclean
 	$(MAKE) mac
-
-fclean:
-	rm -rf build
-	rm -rf server
-	rm -rf client
 
 test: build/build.ninja
 	cmake --build build --target tests

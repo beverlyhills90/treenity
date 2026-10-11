@@ -2,3 +2,4 @@ gitinette
 /build
 /client
 /server
+.cache/
