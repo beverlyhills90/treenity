@@ -14,9 +14,11 @@ set(CMAKE_CXX_MODULE_STD ON)
 #)
 #target_compile_options(protocol PRIVATE -Wall -Wextra -Wconversion)
 
-add_executable(treenity main.cpp)
+add_executable(server src/server/main.cpp)
+add_executable(client src/client/main.cpp)
 #target_link_libraries(myapp PRIVATE)
-target_compile_options(treenity PRIVATE) #-Wall -Wextra -Wconversion
+target_compile_options(server PRIVATE  -Wall -Wextra )#-Wconversion
+target_compile_options(client PRIVATE  -Wall -Wextra ) #-Wall -Wextra -Wconversion
 
 include(FetchContent)
 FetchContent_Declare(googletest
