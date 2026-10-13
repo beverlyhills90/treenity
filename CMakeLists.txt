@@ -10,8 +10,8 @@ add_library(server_core)
 target_sources(server_core
     PUBLIC
     FILE_SET CXX_MODULES FILES
-    src/common/subscriber.ixx src/common/trie.ixx
-    src/common/channels/cond_mx_channel.ixx
+    src/server/trie.ixx
+    src/server/channels/cond_mx_channel.ixx
 )
 target_compile_options(server_core PRIVATE -Wall -Wextra -Wconversion)
 
