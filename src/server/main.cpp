@@ -1,5 +1,8 @@
 import std;
+import trie;
 
 int main(int argc,char *argv[]){
-    return 0;
+    auto t = Trie{};
+    t.insert("user","client0");
+    std::println("{}",t.empty());
 }
