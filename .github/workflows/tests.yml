@@ -1,0 +1,32 @@
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    # GCC 15 is the first GCC whose libstdc++ ships `import std`
+    container:
+      image: gcc:15
+      # LeakSanitizer (part of ASan) needs ptrace inside the container
+      options: --cap-add=SYS_PTRACE
+    env:
+      # must match the CMake used locally: the `import std` UUID in
+      # CMakeLists.txt is tied to the CMake version
+      CMAKE_VERSION: 4.4.3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install CMake and Ninja
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ninja-build
+          curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" \
+            | tar -xz -C /opt
+          echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Build and run tests (ASan + UBSan)
+        run: make test
