@@ -8,9 +8,10 @@ on:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    # GCC 15 is the first GCC whose libstdc++ ships `import std`
+    # GCC 16: GCC 15 ships `import std` but crashes (ICE) when the std module
+    # is built with -fsanitize=undefined
     container:
-      image: gcc:15
+      image: gcc:16
       # LeakSanitizer (part of ASan) needs ptrace inside the container
       options: --cap-add=SYS_PTRACE
     env:
@@ -30,3 +31,6 @@ jobs:
 
       - name: Build and run tests (ASan + UBSan)
         run: make test
+
+      - name: Build and run tests (TSan)
+        run: make tsan
