@@ -39,7 +39,7 @@ re-mac:
 	$(MAKE) mac
 
 test: build/build.ninja
-	cmake --build build --target tests
+	cmake --build build --target testserv
 	ctest --test-dir build --output-on-failure --no-tests=error
 
 .PHONY: all mac clean fclean re re-mac test
