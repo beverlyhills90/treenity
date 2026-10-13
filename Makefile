@@ -1,6 +1,8 @@
 CXXFLAGS   := -fsanitize=address,undefined
-# ThreadSanitizer cannot be combined with ASan, so `make tsan` uses its own build dir
-TSAN_FLAGS := -fsanitize=thread,undefined -O1
+# ThreadSanitizer cannot be combined with ASan, so `make tsan` uses its own build dir.
+# No UBSan here: with GCC its runtime makes TSan report a false data race,
+# and `make test` already runs UBSan.
+TSAN_FLAGS := -fsanitize=thread -O1
 BUILD_TYPE := Debug
 
 # The compiler is picked from the OS, so every rule uses the same one
