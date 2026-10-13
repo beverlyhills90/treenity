@@ -24,7 +24,7 @@ FetchContent_Declare(googletest
     URL https://github.com/google/googletest/archive/refs/tags/v1.17.0.tar.gz
 )
 FetchContent_MakeAvailable(googletest)
-add_executable(testserv tests/test_server.cpp)
+add_executable(testserv tests/test_trie.cpp)
 target_compile_options(testserv PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(testserv PRIVATE server_core GTest::gtest_main)
 enable_testing()
