@@ -123,11 +123,11 @@ TEST(JournalTest,MultithreadingTsan){
                     i++;
                     if (i % 1000 == 0){
                         journal.next_offset();
-                        journal.repeat_history(0,journal.next_offset(),"");
+                        journal.repeat_history(i - 1000,journal.next_offset(),"");
                     }
                 }
                 else {
-                    std::this_thread::yield();
+                    std::this_thread::sleep_for(std::chrono::microseconds(10));
                 }
                 
             } 
