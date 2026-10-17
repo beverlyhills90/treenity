@@ -241,7 +241,6 @@ TEST(ChannelTest, LoadKeepsAllInOrder){
             }
         });
     //producers
-    
         {
             for (std::size_t i = 0; i <= 100000;++i){
                 auto sended = shred_chan->send(i);
