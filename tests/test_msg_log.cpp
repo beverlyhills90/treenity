@@ -119,15 +119,17 @@ TEST(JournalTest,MultithreadingTsan){
             for (;;){
                 if (i == 100000)
                     break;
-                if (i % 1000 == 0){
-                    journal.next_offset();
-                }
-                if (i % 999 == 0){
-                    journal.repeat_history(0,journal.next_offset(),"");
-                }
                 if(auto ms = journal.read_msg(i);ms){
                     i++;
+                    if (i % 1000 == 0){
+                        journal.next_offset();
+                        journal.repeat_history(0,journal.next_offset(),"");
+                    }
                 }
+                else {
+                    std::this_thread::yield();
+                }
+                
             } 
         });
         
