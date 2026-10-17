@@ -109,17 +109,30 @@ TEST(JournalTest,RepeatWithOffsetAfterLast){
 
 
 TEST(JournalTest,MultithreadingTsan){
+    std::latch start{2};
     auto journal = msg::Journal{};
     {
     //consumer
-        std::jthread worker([&journal](){
-            std::this_thread::sleep_for(std::chrono::milliseconds(200));
-            for (std::uint32_t i = 0; i <= 100000;++i){
-                journal.read_msg(i);
+        std::jthread worker([&journal,&start](){
+            start.arrive_and_wait();
+            std::uint32_t i = 0;
+            for (;;){
+                if (i == 100000)
+                    break;
+                if (i % 1000 == 0){
+                    journal.next_offset();
+                }
+                if (i % 999 == 0){
+                    journal.repeat_history(0,journal.next_offset(),"");
+                }
+                if(auto ms = journal.read_msg(i);ms){
+                    i++;
+                }
             } 
         });
         
     //producer
+        start.arrive_and_wait();
         for (std::size_t i = 0; i <= 100000;++i){
             journal.add("", std::format("{}",i));
         }
