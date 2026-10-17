@@ -12,6 +12,7 @@ target_sources(server_core
     FILE_SET CXX_MODULES FILES
     src/server/trie.ixx
     src/server/channels/cond_mx_channel.ixx
+    src/server/msg_log.ixx
 )
 target_compile_options(server_core PRIVATE -Wall -Wextra -Wconversion)
 
@@ -25,7 +26,9 @@ FetchContent_Declare(googletest
     URL https://github.com/google/googletest/archive/refs/tags/v1.17.0.tar.gz
 )
 FetchContent_MakeAvailable(googletest)
-add_executable(testserv tests/test_trie.cpp tests/test_channel.cpp)
+add_executable(
+  testserv tests/test_trie.cpp tests/test_channel.cpp tests/test_msg_log.cpp
+  )
 target_compile_options(testserv PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(testserv PRIVATE server_core GTest::gtest_main)
 enable_testing()
