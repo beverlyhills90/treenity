@@ -10,11 +10,14 @@ BUILD_TYPE := Debug
 #   macOS -> Homebrew LLVM clang (Apple clang has no `import std`)
 #   Linux -> GCC
 GCC_CXX ?= g++
-LLVM    ?= /opt/homebrew/opt/llvm
 
 ifeq ($(shell uname -s),Darwin)
+    BREW_PREFIX := $(shell brew --prefix 2>/dev/null)
+    LLVM ?= $(firstword $(wildcard $(BREW_PREFIX)/opt/llvm $(BREW_PREFIX)/opt/llvm@22 $(BREW_PREFIX)/opt/llvm@21) $(BREW_PREFIX)/opt/llvm)
     COMPILER_FLAGS = -DCMAKE_CXX_COMPILER=$(LLVM)/bin/clang++ \
-        -DCMAKE_CXX_STDLIB_MODULES_JSON=$(LLVM)/lib/c++/libc++.modules.json
+        -DCMAKE_CXX_STDLIB_MODULES_JSON=$(LLVM)/lib/c++/libc++.modules.json \
+        -DCMAKE_OSX_SYSROOT="$(shell xcrun --sdk macosx --show-sdk-path)" \
+        -DCMAKE_EXE_LINKER_FLAGS="-L$(LLVM)/lib/c++ -Wl,-rpath,$(LLVM)/lib/c++"
 else
     COMPILER_FLAGS = -DCMAKE_CXX_COMPILER=$(GCC_CXX)
 endif
@@ -23,6 +26,10 @@ all: build/build.ninja
 	cmake --build build
 	mv build/server .
 	mv build/client .
+
+hashmap: build/build.ninja
+	cmake --build build --target hashmap
+	mv build/hashmap .
 
 build/build.ninja: CMakeLists.txt Makefile
 	cmake -S . -B build -G Ninja \
@@ -34,15 +41,19 @@ clean:
 	rm -rf build build-tsan
 
 fclean: clean
-	rm -f server client
+	rm -f server client hashmap
 
 re:
 	$(MAKE) fclean
 	$(MAKE) all
 
 test: build/build.ninja
-	cmake --build build --target testserv
+	cmake --build build --target testserv testhashmap
 	ctest --test-dir build --output-on-failure --no-tests=error
+
+test-hashmap: build/build.ninja
+	cmake --build build --target testhashmap
+	./build/testhashmap
 
 build-tsan/build.ninja: CMakeLists.txt Makefile
 	cmake -S . -B build-tsan -G Ninja \
@@ -51,11 +62,11 @@ build-tsan/build.ninja: CMakeLists.txt Makefile
 	    $(COMPILER_FLAGS)
 
 tsan: build-tsan/build.ninja
-	cmake --build build-tsan --target testserv
+	cmake --build build-tsan --target testserv testhashmap
 	ctest --test-dir build-tsan --output-on-failure --no-tests=error
 
 # old names, kept so `make mac` / `make re-mac` still work
 mac: all
 re-mac: re
 
-.PHONY: all mac clean fclean re re-mac test tsan
+.PHONY: all mac hashmap clean fclean re re-mac test test-hashmap tsan
