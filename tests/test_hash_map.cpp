@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <string>
+#include <vector>
 import hash_map;
 import bucket;
 
@@ -41,6 +42,42 @@ TEST(HashMapTest, MetadataTest){
 	EXPECT_EQ(res->value.prefix, metadata.prefix);
 	EXPECT_EQ(res->value.ipc_path, metadata.ipc_path);
 };
+
+TEST(HashMapTest, DuplicateInsertKeepsOriginalMetadata){
+	const ClientMetadata original{
+		.topic = "orders",
+		.offset = 42,
+		.prefix = "order.",
+		.ipc_path = "/tmp/example.client0"
+	};
+	const ClientMetadata replacement{
+		.topic = "users",
+		.offset = 99,
+		.prefix = "user.create",
+		.ipc_path = "/tmp/replacement.client0"
+	};
+	// Check duplicate insertion both before and after the initial map expansion.
+	const std::uint32_t additional_client_counts[] = {0, 16};
+	for (std::uint32_t additional_clients : additional_client_counts){
+		SCOPED_TRACE("Additional clients: " + std::to_string(additional_clients));
+		HashMap hash_map{};
+		ASSERT_TRUE(hash_map.insert("client0", original));
+
+		for (std::uint32_t i = 1; i <= additional_clients; ++i){
+			auto id = "client" + std::to_string(i);
+			ASSERT_TRUE(hash_map.insert(id, ClientMetadata{})) << id;
+		}
+
+		EXPECT_FALSE(hash_map.insert("client0", replacement));
+		auto* res = hash_map.find("client0");
+		ASSERT_NE(res, nullptr);
+		EXPECT_EQ(res->key, "client0");
+		EXPECT_EQ(res->value.topic, original.topic);
+		EXPECT_EQ(res->value.offset, original.offset);
+		EXPECT_EQ(res->value.prefix, original.prefix);
+		EXPECT_EQ(res->value.ipc_path, original.ipc_path);
+	}
+}
 
 TEST(HashMapTest, MultipleClientsKeepTheirMetadata){
 	HashMap hash_map{};
@@ -175,4 +212,71 @@ TEST(BucketTest, ExpandMapTest){
 
 	}
 
+}
+
+TEST(BucketTest, FindNonExistentEntryReturnsNullptr){
+	Bucket bucket{};
+	ClientMetadata metadata{};
+	struct TestClient{
+		std::string id;
+		ClientMetadata metadata;
+	};
+	bucket.insert_entry("existing_key", metadata);
+	auto* res = bucket.find_entry("non_existent_key");
+	EXPECT_EQ(res, nullptr);
+	constexpr std::uint32_t clients_num = 6;
+	TestClient clients[clients_num]{};
+	for (std::uint32_t i = 0; i < clients_num; i++){
+		auto suffix = std::to_string(i);
+		clients[i] = {
+			.id = "client" + suffix,
+			.metadata = {
+				.topic = "topic" + suffix,
+				.offset = static_cast<std::uint32_t>(42 + i),
+				.prefix = "prefix" + suffix,
+				.ipc_path = "/tmp/example.client" + suffix
+			}
+		};
+	}
+	for (std::uint32_t i = 0; i < clients_num; i++){
+		auto &client = clients[i];
+		bucket.insert_entry(client.id, client.metadata);
+	}
+	auto *new_res = bucket.find_entry("fake_key");
+	EXPECT_EQ(new_res, nullptr);
+}
+
+TEST(HashMap, CollisionCheck){
+	HashMap hash_map{};
+	constexpr std::uint32_t clients_num = 5;
+	std::vector<std::string> client_names = {"a", "q", "A", "Q", "1"};
+	struct TestClient {
+		std::string id;
+		ClientMetadata metadata;
+	};
+	TestClient clients[clients_num]{};
+	for (std::uint32_t i = 0; i < clients_num; i++){
+		auto suffix= std::to_string(i);
+		clients[i] = {
+			.id =  client_names[i],
+			.metadata = {
+								.topic = "topic" + suffix,
+				.offset = static_cast<std::uint32_t>(42 + i),
+				.prefix = "prefix" + suffix,
+				.ipc_path = "/tmp/example.client" + suffix
+			}
+		};
+		auto res = hash_map.insert(clients[i].id, clients[i].metadata);
+		ASSERT_TRUE(res);
+	}
+	for (std::uint32_t i = 0; i < clients_num; i++){
+		auto &client = clients[i];
+		auto *res = hash_map.find(client.id);
+		ASSERT_NE(res, nullptr);
+		EXPECT_EQ(res->key, client.id);
+		EXPECT_EQ(res->value.topic, client.metadata.topic);
+		EXPECT_EQ(res->value.offset, client.metadata.offset);
+		EXPECT_EQ(res->value.prefix, client.metadata.prefix);
+		EXPECT_EQ(res->value.ipc_path, client.metadata.ipc_path);
+	}
 }
