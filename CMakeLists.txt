@@ -13,6 +13,8 @@ target_sources(server_core
     src/server/trie.ixx
     src/server/channels/cond_mx_channel.ixx
     src/server/msg_log.ixx
+    src/server/commands.ixx
+    src/server/topic.ixx
 )
 target_compile_options(server_core PRIVATE -Wall -Wextra -Wconversion)
 
