@@ -23,7 +23,7 @@ add_library(common_core)
 target_sources(common_core
     PUBLIC
     FILE_SET CXX_MODULES FILES
-    src/commmon/protocol.ixx
+    src/common/protocol.ixx
 )
 target_compile_options(common_core PRIVATE -Wall -Wextra -Wconversion)
 
