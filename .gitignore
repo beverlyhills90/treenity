@@ -2,7 +2,6 @@
 /build-tsan
 /client
 /server
-/hashmap
 .cache/
 
 subjects/

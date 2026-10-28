@@ -24,19 +24,6 @@ target_link_libraries(server PRIVATE server_core)
 target_compile_options(server PRIVATE  -Wall -Wextra )#-Wconversion
 target_compile_options(client PRIVATE  -Wall -Wextra )
 
-add_library(hashmap_core EXCLUDE_FROM_ALL)
-target_sources(hashmap_core
-    PUBLIC
-    FILE_SET CXX_MODULES FILES
-    src/hash_map/bucket.ixx
-    src/hash_map/map.ixx
-)
-target_compile_options(hashmap_core PRIVATE -Wall -Wextra -Wconversion)
-
-add_executable(hashmap EXCLUDE_FROM_ALL src/hash_map/main.cpp)
-target_link_libraries(hashmap PRIVATE hashmap_core)
-target_compile_options(hashmap PRIVATE -Wall -Wextra -Wconversion)
-
 include(FetchContent)
 FetchContent_Declare(googletest
     URL https://github.com/google/googletest/archive/refs/tags/v1.17.0.tar.gz
@@ -49,11 +36,6 @@ add_executable(
 target_compile_options(testserv PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(testserv PRIVATE server_core GTest::gtest_main)
 
-add_executable(testhashmap EXCLUDE_FROM_ALL tests/test_hash_map.cpp)
-target_compile_options(testhashmap PRIVATE -Wall -Wextra -Wconversion)
-target_link_libraries(testhashmap PRIVATE hashmap_core GTest::gtest_main)
-
 enable_testing()
 include(GoogleTest)
 gtest_discover_tests(testserv PROPERTIES TIMEOUT 10)
-gtest_discover_tests(testhashmap PROPERTIES TIMEOUT 10)

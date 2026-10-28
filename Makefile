@@ -27,10 +27,6 @@ all: build/build.ninja
 	mv build/server .
 	mv build/client .
 
-hashmap: build/build.ninja
-	cmake --build build --target hashmap
-	mv build/hashmap .
-
 build/build.ninja: CMakeLists.txt Makefile
 	cmake -S . -B build -G Ninja \
 	    -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
@@ -41,19 +37,15 @@ clean:
 	rm -rf build build-tsan
 
 fclean: clean
-	rm -f server client hashmap
+	rm -f server client
 
 re:
 	$(MAKE) fclean
 	$(MAKE) all
 
 test: build/build.ninja
-	cmake --build build --target testserv testhashmap
+	cmake --build build --target testserv
 	ctest --test-dir build --output-on-failure --no-tests=error
-
-test-hashmap: build/build.ninja
-	cmake --build build --target testhashmap
-	./build/testhashmap
 
 build-tsan/build.ninja: CMakeLists.txt Makefile
 	cmake -S . -B build-tsan -G Ninja \
@@ -62,11 +54,11 @@ build-tsan/build.ninja: CMakeLists.txt Makefile
 	    $(COMPILER_FLAGS)
 
 tsan: build-tsan/build.ninja
-	cmake --build build-tsan --target testserv testhashmap
+	cmake --build build-tsan --target testserv
 	ctest --test-dir build-tsan --output-on-failure --no-tests=error
 
 # old names, kept so `make mac` / `make re-mac` still work
 mac: all
 re-mac: re
 
-.PHONY: all mac hashmap clean fclean re re-mac test test-hashmap tsan
+.PHONY: all mac clean fclean re re-mac test tsan
