@@ -18,9 +18,19 @@ target_sources(server_core
 )
 target_compile_options(server_core PRIVATE -Wall -Wextra -Wconversion)
 
+# code shared by server and client (protocol frames)
+add_library(common_core)
+target_sources(common_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/commmon/protocol.ixx
+)
+target_compile_options(common_core PRIVATE -Wall -Wextra -Wconversion)
+
 add_executable(server src/server/main.cpp)
 add_executable(client src/client/main.cpp)
-target_link_libraries(server PRIVATE server_core)
+target_link_libraries(server PRIVATE server_core common_core)
+target_link_libraries(client PRIVATE common_core)
 target_compile_options(server PRIVATE  -Wall -Wextra )#-Wconversion
 target_compile_options(client PRIVATE  -Wall -Wextra )
 
