@@ -61,8 +61,8 @@ export struct Reader{
     }
 
     std::optional<std::span<const std::byte>> n(std::uint32_t len){
-        if (data.size() - pos != len) return std::nullopt;
-        auto subs =  data.subspan(pos,data.size() - pos);
+        if (data.size() - pos < len) return std::nullopt;
+        auto subs =  data.subspan(pos,len);
         pos += len;
         return subs;
     }
