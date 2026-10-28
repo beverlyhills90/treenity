@@ -13,7 +13,14 @@ GCC_CXX ?= g++
 
 ifeq ($(shell uname -s),Darwin)
     BREW_PREFIX := $(shell brew --prefix 2>/dev/null)
-    LLVM ?= $(firstword $(wildcard $(BREW_PREFIX)/opt/llvm $(BREW_PREFIX)/opt/llvm@22 $(BREW_PREFIX)/opt/llvm@21) $(BREW_PREFIX)/opt/llvm)
+    # LLVM may live in a different Homebrew than the `brew` on PATH
+    # (e.g. ~/.brew for tools, /opt/homebrew for llvm), so check them all.
+    LLVM_PREFIXES := $(BREW_PREFIX) /opt/homebrew /usr/local
+    LLVM ?= $(firstword $(wildcard $(foreach p,$(LLVM_PREFIXES),$(p)/opt/llvm/bin/clang++ $(p)/opt/llvm@22/bin/clang++ $(p)/opt/llvm@21/bin/clang++)))
+    LLVM := $(patsubst %/bin/clang++,%,$(LLVM))
+    ifeq ($(LLVM),)
+        $(warning Homebrew LLVM not found: run `brew install llvm` or pass LLVM=/path/to/llvm)
+    endif
     COMPILER_FLAGS = -DCMAKE_CXX_COMPILER=$(LLVM)/bin/clang++ \
         -DCMAKE_CXX_STDLIB_MODULES_JSON=$(LLVM)/lib/c++/libc++.modules.json \
         -DCMAKE_OSX_SYSROOT="$(shell xcrun --sdk macosx --show-sdk-path)" \
