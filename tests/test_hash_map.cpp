@@ -28,10 +28,10 @@ TEST(HashMapTest, InsertClient){
 TEST(HashMapTest, MetadataTest){
 	HashMap hash_map{};
 	ClientMetadata  metadata{
-    	.topic = "orders",
-    	.offset = 42,
-    	.prefix = "order.",
-    	.ipc_path = "/tmp/example.client0"
+		.topic = "orders",
+		.offset = 42,
+		.prefix = "order.",
+		.ipc_path = "/tmp/example.client0"
 	};
 	hash_map.insert("a", metadata);
 	auto* res = hash_map.find("a");
