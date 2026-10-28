@@ -12,8 +12,11 @@ jobs:
     # is built with -fsanitize=undefined
     container:
       image: gcc:16
-      # LeakSanitizer (part of ASan) needs ptrace inside the container
-      options: --cap-add=SYS_PTRACE
+      # LeakSanitizer (part of ASan) needs ptrace inside the container.
+      # ThreadSanitizer re-executes itself with ASLR disabled when the
+      # runner's ASLR entropy is too high for its memory layout; Docker's
+      # default seccomp profile blocks that, so it is lifted here.
+      options: --cap-add=SYS_PTRACE --security-opt seccomp=unconfined
     env:
       # must match the CMake used locally: the `import std` UUID in
       # CMakeLists.txt is tied to the CMake version
