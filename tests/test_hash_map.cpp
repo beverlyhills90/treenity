@@ -280,3 +280,38 @@ TEST(HashMap, CollisionCheck){
 		EXPECT_EQ(res->value.ipc_path, client.metadata.ipc_path);
 	}
 }
+
+TEST(HashMap, UpdateEntry){
+	const std::uint32_t client_nums[] = {1,32};
+	ClientMetadata test_metadata = {
+		.topic = "orders",
+		.offset = 42,
+		.prefix = "order.",
+		.ipc_path = "/tmp/example.client0"
+	};
+	for (auto &nums : client_nums){
+		HashMap hash_map{};
+		for (std::uint32_t i = 0; i < nums; i++){
+			auto prefix = std::to_string(i);
+			hash_map.insert("client" + prefix, test_metadata);
+		}
+		for (std::uint32_t i = 0; i < nums; i++){
+			auto prefix = std::to_string(i);
+			ClientMetadata new_metadata = {
+				.topic = "orders",
+				.offset = static_cast<std::uint32_t>(42 + i),
+				.prefix = "order.",
+				.ipc_path = "/tmp/example.client0"
+			};
+			auto *res = hash_map.find("client"+ prefix);
+			ASSERT_NE(res, nullptr);
+			res->value = new_metadata;
+			res = hash_map.find("client"+ prefix);
+			ASSERT_NE(res, nullptr);
+			EXPECT_EQ(res->value.topic, new_metadata.topic);
+			EXPECT_EQ(res->value.offset, new_metadata.offset);
+			EXPECT_EQ(res->value.prefix, new_metadata.prefix);
+			EXPECT_EQ(res->value.ipc_path, new_metadata.ipc_path);
+		}
+	}
+}
