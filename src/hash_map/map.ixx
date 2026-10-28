@@ -1,10 +1,5 @@
-module;
-#include <cstdint>
-#include <memory>
-#include <string_view>
-#include <utility>
-
 export module hash_map;
+import std;
 
 import bucket;
 
