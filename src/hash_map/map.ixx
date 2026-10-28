@@ -85,6 +85,10 @@ public:
 		return buckets[index].find_entry(member);
 	}
 
+	const std::uint32_t& get_size(){
+		return size;
+	}
+
 
 
 
