@@ -23,17 +23,19 @@ add_executable(client src/client/main.cpp)
 target_link_libraries(server PRIVATE server_core)
 target_compile_options(server PRIVATE  -Wall -Wextra )#-Wconversion
 target_compile_options(client PRIVATE  -Wall -Wextra )
+
 include(FetchContent)
 FetchContent_Declare(googletest
     URL https://github.com/google/googletest/archive/refs/tags/v1.17.0.tar.gz
 )
 FetchContent_MakeAvailable(googletest)
 add_executable(
-  testserv tests/test_trie.cpp tests/test_channel.cpp tests/test_msg_log.cpp 
+  testserv EXCLUDE_FROM_ALL tests/test_trie.cpp tests/test_channel.cpp tests/test_msg_log.cpp
   tests/test_topic.cpp
   )
 target_compile_options(testserv PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(testserv PRIVATE server_core GTest::gtest_main)
+
 enable_testing()
 include(GoogleTest)
 gtest_discover_tests(testserv PROPERTIES TIMEOUT 10)

@@ -10,11 +10,14 @@ BUILD_TYPE := Debug
 #   macOS -> Homebrew LLVM clang (Apple clang has no `import std`)
 #   Linux -> GCC
 GCC_CXX ?= g++
-LLVM    ?= /opt/homebrew/opt/llvm
 
 ifeq ($(shell uname -s),Darwin)
+    BREW_PREFIX := $(shell brew --prefix 2>/dev/null)
+    LLVM ?= $(firstword $(wildcard $(BREW_PREFIX)/opt/llvm $(BREW_PREFIX)/opt/llvm@22 $(BREW_PREFIX)/opt/llvm@21) $(BREW_PREFIX)/opt/llvm)
     COMPILER_FLAGS = -DCMAKE_CXX_COMPILER=$(LLVM)/bin/clang++ \
-        -DCMAKE_CXX_STDLIB_MODULES_JSON=$(LLVM)/lib/c++/libc++.modules.json
+        -DCMAKE_CXX_STDLIB_MODULES_JSON=$(LLVM)/lib/c++/libc++.modules.json \
+        -DCMAKE_OSX_SYSROOT="$(shell xcrun --sdk macosx --show-sdk-path)" \
+        -DCMAKE_EXE_LINKER_FLAGS="-L$(LLVM)/lib/c++ -Wl,-rpath,$(LLVM)/lib/c++"
 else
     COMPILER_FLAGS = -DCMAKE_CXX_COMPILER=$(GCC_CXX)
 endif
