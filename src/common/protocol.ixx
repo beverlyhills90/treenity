@@ -6,18 +6,9 @@ export enum class TYPE {
     MESSAGE=1,SHUTDOWN=8,
 };
 
-
-export struct MSG{
-    static constexpr std::uint8_t type = static_cast<std::uint8_t>(TYPE::MESSAGE);
-    std::string payload;
-    std::uint32_t len = static_cast<std::uint32_t>(payload.length());
-};
-
-
-export struct SHUTDOWN{
-    static constexpr std::uint8_t type = static_cast<std::uint8_t>(TYPE::SHUTDOWN);
-    std::uint32_t len = 0;
-};
+auto span2str(std::span<const std::byte> buf){
+    return std::string(reinterpret_cast<const char*>(buf.data()),buf.size());
+}
 
 export struct Writer{
     std::vector<std::byte> buf;
@@ -66,12 +57,66 @@ export struct Reader{
         pos += len;
         return subs;
     }
+};
+
+export struct MSG{
+    static constexpr std::uint8_t type = static_cast<std::uint8_t>(TYPE::MESSAGE);
+    std::uint32_t offset;
+    std::string key;
+    std::string value;
+
+    auto serialize() const -> std::vector<std::byte>{
+        auto w = Writer{};
+        auto payload_len = static_cast<std::uint32_t>(key.length() + value.length() + 3 * 4);
+        w.u8(type);
+        w.u32(payload_len);
+        w.u32(offset);
+        w.str(key);
+        w.str(value);
+        return w.buf;
+    }
+
+    static auto deserialize(std::span<const std::byte> buf) -> std::optional<MSG> {
+        auto r = Reader{buf};
+        // buf is a whole frame. The resolver has already read `type` and picked
+        auto type = r.u8();
+        if (!type) return std::nullopt;
+        auto payload_len = r.u32();
+        if (!payload_len) return std::nullopt;
+        if (*payload_len > 1036) return std::nullopt;
+        if (*payload_len + 5 != buf.size()) return std::nullopt;
+        auto offset = r.u32();
+        if (!offset) return std::nullopt;
+        auto key_len = r.u32();
+        if(!key_len) return std::nullopt;
+        auto key_raw = r.n(*key_len);
+        if (!key_raw) return std::nullopt;
+        auto key = span2str(*key_raw);
+        auto value_len = r.u32();
+        if (!value_len) return std::nullopt;
+        auto value_raw = r.n(*value_len);
+        if (!value_raw) return std::nullopt;
+        auto value = span2str(*value_raw);
+        if (value.length() + key.length() + 4*3 != *payload_len) return std::nullopt;
+        return MSG{.offset = *offset, .key = key, .value = value};
+    }
+
     
 };
 
 
-export auto serialize() -> std::vector<std::uint8_t>{
-    //auto payload ;
+export struct SHUTDOWN{
+    static constexpr std::uint8_t type = static_cast<std::uint8_t>(TYPE::SHUTDOWN);
 
-    return std::vector<std::uint8_t>{};
-}
+    auto serialize() const -> std::vector<std::byte>{
+        auto w = Writer{};
+        w.u8(type);
+        w.u32(0);
+        w.u32(0);
+        return w.buf;
+    }
+
+    static auto make() -> SHUTDOWN{
+        return SHUTDOWN{};
+    }
+};
