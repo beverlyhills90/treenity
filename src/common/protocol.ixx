@@ -112,11 +112,16 @@ export struct SHUTDOWN{
         auto w = Writer{};
         w.u8(type);
         w.u32(0);
-        w.u32(0);
         return w.buf;
     }
 
-    static auto make() -> SHUTDOWN{
+    static auto deserialize(std::span<const std::byte> buf) -> std::optional<SHUTDOWN>{
+        auto r = Reader{buf};
+        auto type = r.u8();
+        if (!type) return std::nullopt;
+        auto payload_len = r.u32();
+        if (!payload_len) return std::nullopt;
+        if (*payload_len != 0) return std::nullopt;
         return SHUTDOWN{};
     }
 };
