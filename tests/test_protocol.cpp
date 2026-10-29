@@ -146,22 +146,23 @@ TEST(ProtocolMsg, LenAboveLimitFails){
 }
 
 
-TEST(ProtocolSHD,SHDMake){
-    auto shd = SHUTDOWN::make();
-    EXPECT_EQ(shd.type, static_cast<std::uint8_t>(TYPE::SHUTDOWN));
-}
 
 
 TEST(ProtocolSHD,SHDSerialize){
-    auto shd = SHUTDOWN::make();
+    auto shd = SHUTDOWN{};
     auto payload = shd.serialize();
     EXPECT_EQ(payload[0],std::byte(std::uint8_t(TYPE::SHUTDOWN)));
     EXPECT_EQ(payload[1],std::byte(std::uint32_t(0)));
     EXPECT_EQ(payload[2],std::byte(std::uint32_t(0)));
     EXPECT_EQ(payload[3],std::byte(std::uint32_t(0)));
     EXPECT_EQ(payload[4],std::byte(std::uint32_t(0)));
-    EXPECT_EQ(payload[5],std::byte(std::uint32_t(0)));
-    EXPECT_EQ(payload[6],std::byte(std::uint32_t(0)));
-    EXPECT_EQ(payload[7],std::byte(std::uint32_t(0)));
-    EXPECT_EQ(payload[8],std::byte(std::uint32_t(0)));
+}
+
+
+
+TEST(ProtocolSHD,SHDDeserialize){
+    std::vector<std::byte> shutdown{std::byte{0x08}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}};
+    auto shd = SHUTDOWN::deserialize(shutdown);
+    EXPECT_TRUE(shd.has_value());
+    EXPECT_EQ((*shd).type, static_cast<std::uint8_t>(TYPE::SHUTDOWN));
 }
