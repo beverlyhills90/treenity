@@ -54,10 +54,10 @@ FetchContent_Declare(googletest
 FetchContent_MakeAvailable(googletest)
 add_executable(
   testserv EXCLUDE_FROM_ALL tests/test_trie.cpp tests/test_channel.cpp tests/test_msg_log.cpp
-  tests/test_topic.cpp
+  tests/test_topic.cpp tests/test_protocol.cpp
   )
 target_compile_options(testserv PRIVATE -Wall -Wextra -Wconversion)
-target_link_libraries(testserv PRIVATE server_core GTest::gtest_main)
+target_link_libraries(testserv PRIVATE server_core common_core GTest::gtest_main)
 
 add_executable(testhashmap EXCLUDE_FROM_ALL tests/test_hash_map.cpp)
 target_compile_options(testhashmap PRIVATE -Wall -Wextra -Wconversion)
