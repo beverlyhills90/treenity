@@ -18,9 +18,19 @@ target_sources(server_core
 )
 target_compile_options(server_core PRIVATE -Wall -Wextra -Wconversion)
 
+# code shared by server and client (protocol frames)
+add_library(common_core)
+target_sources(common_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/common/protocol.ixx
+)
+target_compile_options(common_core PRIVATE -Wall -Wextra -Wconversion)
+
 add_executable(server src/server/main.cpp)
 add_executable(client src/client/main.cpp)
-target_link_libraries(server PRIVATE server_core)
+target_link_libraries(server PRIVATE server_core common_core)
+target_link_libraries(client PRIVATE common_core)
 target_compile_options(server PRIVATE  -Wall -Wextra )#-Wconversion
 target_compile_options(client PRIVATE  -Wall -Wextra )
 
@@ -44,10 +54,10 @@ FetchContent_Declare(googletest
 FetchContent_MakeAvailable(googletest)
 add_executable(
   testserv EXCLUDE_FROM_ALL tests/test_trie.cpp tests/test_channel.cpp tests/test_msg_log.cpp
-  tests/test_topic.cpp
+  tests/test_topic.cpp tests/test_protocol.cpp
   )
 target_compile_options(testserv PRIVATE -Wall -Wextra -Wconversion)
-target_link_libraries(testserv PRIVATE server_core GTest::gtest_main)
+target_link_libraries(testserv PRIVATE server_core common_core GTest::gtest_main)
 
 add_executable(testhashmap EXCLUDE_FROM_ALL tests/test_hash_map.cpp)
 target_compile_options(testhashmap PRIVATE -Wall -Wextra -Wconversion)
