@@ -30,8 +30,80 @@ The next frame starts right after the payload.
 
 | `type` | Name       | Payload |
 |--------|------------|---------|
-| 1      | `MSG`      | one message from the topic |
-| 8      | `SHUTDOWN` | the server is stopping |
+| 1      | `MSG`      | one message from the topic, see [MSG](#msg) |
+| 8      | `SHUTDOWN` | the server is stopping, see [SHUTDOWN](#shutdown) |
+
+### MSG
+
+One message from the topic that matches the subscriber's prefix.
+
+```
++--------+-----------+---------+-----------+-----------+
+| offset | key_len   | key     | value_len | value     |
+| u32    | u32       | key_len | u32       | value_len |
++--------+-----------+---------+-----------+-----------+
+```
+
+| Field    | Encoding | Meaning |
+|----------|----------|---------|
+| `offset` | `u32`    | offset of the message in the topic. After processing it the client commits `offset + 1` |
+| `key`    | string   | the message key, any bytes |
+| `value`  | string   | the message value, any bytes |
+
+`key` and `value` are strings as defined in
+[Encoding of values](#encoding-of-values): a `u32` length, then the bytes.
+They may contain any byte, including `\0`, `:` and newlines, because the
+length tells where each one ends.
+
+The fields follow the order of the subscriber's `--raw` output from the
+subject: `[offset][keysize][key][valuesize][value]`.
+
+**Size.** The frame `len` must be exactly `12 + key_len + value_len`.
+The subject limits key + value to 1024 bytes, so `len` of a `MSG` is at
+most 1036.
+
+**Example.** The first message of the subject's example: offset 0, key
+`user.create` (11 bytes), value `{"user":"reach","age":25}` (25 bytes).
+`len` = 12 + 11 + 25 = 48 = `0x30`.
+
+```
+01                                  type = MSG
+30 00 00 00                         len = 48
+00 00 00 00                         offset = 0
+0B 00 00 00                         key_len = 11
+75 73 65 72 2E 63 72 65 61 74 65    "user.create"
+19 00 00 00                         value_len = 25
+7B 22 75 73 65 72 22 3A 22 72 65    {"user":"re
+61 63 68 22 2C 22 61 67 65 22 3A    ach","age":
+32 35 7D                            25}
+```
+
+### SHUTDOWN
+
+The server is stopping. The client exits with code 0 after it.
+
+The payload is empty: `len` is always 0.
+
+```
+08                                  type = SHUTDOWN
+00 00 00 00                         len = 0
+```
+
+### Reading errors
+
+Frames come from the server, so a broken frame means the IPC channel or
+the server failed. The subscriber exits with code **3** (IPC error) when:
+
+- `type` is not one of the [frame types](#frame-types);
+- the FIFO ends in the middle of a frame;
+- `len` does not match the fields: a `MSG` whose `len` is not
+  `12 + key_len + value_len`, a string that runs past the end of the
+  payload, or a `SHUTDOWN` with `len` other than 0;
+- `len` of a `MSG` is larger than 1036;
+- the FIFO ends between frames without a `SHUTDOWN` before it (the server
+  is gone).
+
+After a `SHUTDOWN` the subscriber exits with code 0.
 
 ## Encoding of values
 
@@ -95,9 +167,6 @@ Reads values from `data` (`std::span<const std::byte>`), starting at
 
 ## Not defined yet
 
-- layout of the `MSG` payload: which fields (offset, key, value) and in
-  what order
-- payload of `SHUTDOWN`
-- what a reader does with an unknown `type`
-- what a reader does when the FIFO ends in the middle of a frame
 - the client → server requests in the main FIFO
+- byte order of the integers in the subscriber's `--raw` output (the
+  subject does not say)
