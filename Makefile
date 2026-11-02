@@ -55,12 +55,16 @@ re:
 	$(MAKE) all
 
 test: build/build.ninja
-	cmake --build build --target testserv testhashmap
+	cmake --build build --target testserv testhashmap testfifo
 	ctest --test-dir build --output-on-failure --no-tests=error
 
 test-hashmap: build/build.ninja
 	cmake --build build --target testhashmap
 	./build/testhashmap
+
+test-fifo: build/build.ninja
+	cmake --build build --target testfifo
+	ctest --test-dir build --output-on-failure --no-tests=error -R '^FIFO[.]'
 
 build-tsan/build.ninja: CMakeLists.txt Makefile
 	cmake -S . -B build-tsan -G Ninja \
@@ -69,11 +73,11 @@ build-tsan/build.ninja: CMakeLists.txt Makefile
 	    $(COMPILER_FLAGS)
 
 tsan: build-tsan/build.ninja
-	cmake --build build-tsan --target testserv testhashmap
+	cmake --build build-tsan --target testserv testhashmap testfifo
 	ctest --test-dir build-tsan --output-on-failure --no-tests=error
 
 # old names, kept so `make mac` / `make re-mac` still work
 mac: all
 re-mac: re
 
-.PHONY: all mac hashmap clean fclean re re-mac test test-hashmap tsan
+.PHONY: all mac hashmap clean fclean re re-mac test test-hashmap test-fifo tsan

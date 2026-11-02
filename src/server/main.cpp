@@ -1,8 +1,8 @@
+#include <print>
 import std;
 import trie;
+import fifo;
 
 int main(int argc,char *argv[]){
-    auto t = Trie{};
-    t.insert("user","client0");
-    std::println("{}",t.empty());
+
 }
