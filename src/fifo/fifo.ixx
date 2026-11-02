@@ -53,6 +53,9 @@ public:
 	}
 
 	std::expected<int, std::error_code> open_channel(const std::string& channel_name){
+		if (fd != -1)
+			return std::unexpected(std::make_error_code(std::errc::operation_not_permitted));
+
 		if (perms.write){
 			fd = open(channel_name.c_str(), O_WRONLY);
 		}
