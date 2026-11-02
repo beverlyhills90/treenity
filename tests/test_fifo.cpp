@@ -6,6 +6,9 @@ import std;
 import fifo;
 import sigint_handler;
 
+static_assert(!std::is_copy_constructible_v<Fifo>);
+static_assert(!std::is_copy_assignable_v<Fifo>);
+
 class FIFO : public testing::Test {
 protected:
 	std::filesystem::path directory;
@@ -36,6 +39,15 @@ protected:
 			EXPECT_FALSE(error) << error.message();
 		}
 	}
+
+	void OpenNonblockingPair(Fifo& reader, Fifo& writer) {
+		const auto created = reader.create_channel(path);
+		ASSERT_TRUE(created.has_value()) << created.error().message();
+		const auto reader_opened = reader.open_channel(path, true);
+		ASSERT_TRUE(reader_opened.has_value()) << reader_opened.error().message();
+		const auto writer_opened = writer.open_channel(path, true);
+		ASSERT_TRUE(writer_opened.has_value()) << writer_opened.error().message();
+	}
 };
 
 TEST_F(FIFO, CreateAndUnlinkChangesFilesystem) {
@@ -54,10 +66,30 @@ TEST_F(FIFO, DuplicateCreateReturnsFileExists) {
 	const auto created = channel.create_channel(path);
 	ASSERT_TRUE(created.has_value()) << created.error().message();
 
-	const auto duplicate = channel.create_channel(path);
-	ASSERT_FALSE(duplicate.has_value());
-	EXPECT_EQ(duplicate.error(), std::make_error_code(std::errc::file_exists));
+	{
+		Fifo another_channel{{.read = true, .owner = true}};
+		const auto duplicate = another_channel.create_channel(path);
+		ASSERT_FALSE(duplicate.has_value());
+		EXPECT_EQ(duplicate.error(), std::make_error_code(std::errc::file_exists));
+	}
 	EXPECT_TRUE(std::filesystem::is_fifo(path));
+}
+
+TEST_F(FIFO, SameObjectCannotCreateAnotherChannel) {
+	Fifo channel{{.read = true, .owner = true}};
+	const auto created = channel.create_channel(path);
+	ASSERT_TRUE(created.has_value()) << created.error().message();
+
+	const auto another_path = directory / "another_channel";
+	const auto another = channel.create_channel(another_path.string());
+	ASSERT_FALSE(another.has_value());
+	EXPECT_EQ(another.error(), std::make_error_code(std::errc::operation_not_permitted));
+	EXPECT_TRUE(std::filesystem::is_fifo(path));
+	EXPECT_FALSE(std::filesystem::exists(another_path));
+
+	const auto removed = channel.unlink_channel();
+	ASSERT_TRUE(removed.has_value()) << removed.error().message();
+	EXPECT_FALSE(std::filesystem::exists(path));
 }
 
 TEST_F(FIFO, OwnerDestructorRemovesChannel) {
@@ -175,6 +207,179 @@ TEST_F(FIFO, SecondCloseReturnsBadFileDescriptor) {
 	});
 	reader.join();
 	writer.join();
+}
+
+TEST_F(FIFO, ReaderCanReopenAfterClose) {
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+
+	const auto closed = reader.close_channel();
+	ASSERT_TRUE(closed.has_value()) << closed.error().message();
+	const auto reopened = reader.open_channel(path, true);
+	ASSERT_TRUE(reopened.has_value()) << reopened.error().message();
+	EXPECT_GE(*reopened, 0);
+}
+
+TEST_F(FIFO, NonblockingWriterWithoutReaderReturnsNoSuchDeviceOrAddress) {
+	Fifo owner{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	const auto created = owner.create_channel(path);
+	ASSERT_TRUE(created.has_value()) << created.error().message();
+
+	const auto opened = writer.open_channel(path, true);
+	ASSERT_FALSE(opened.has_value());
+	EXPECT_EQ(opened.error(), std::make_error_code(std::errc::no_such_device_or_address));
+}
+
+TEST_F(FIFO, EmptyNonblockingReadReturnsResourceUnavailable) {
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+
+	std::array<std::byte, 64> buffer;
+	const auto received = reader.read_from_channel(buffer);
+	ASSERT_FALSE(received.has_value());
+	EXPECT_EQ(received.error(), std::make_error_code(std::errc::resource_unavailable_try_again));
+}
+
+TEST_F(FIFO, ReadWithoutPermissionReturnsOperationNotPermitted) {
+	Fifo channel{{.write = true}};
+	std::array<std::byte, 64> buffer;
+	const auto received = channel.read_from_channel(buffer);
+	ASSERT_FALSE(received.has_value());
+	EXPECT_EQ(received.error(), std::make_error_code(std::errc::operation_not_permitted));
+}
+
+TEST_F(FIFO, ReadBeforeOpenReturnsBadFileDescriptor) {
+	Fifo channel{{.read = true}};
+	std::array<std::byte, 64> buffer;
+	const auto received = channel.read_from_channel(buffer);
+	ASSERT_FALSE(received.has_value());
+	EXPECT_EQ(received.error(), std::make_error_code(std::errc::bad_file_descriptor));
+}
+
+TEST_F(FIFO, WriteWithoutPermissionReportsZeroProgress) {
+	Fifo channel{{.read = true}};
+	const auto written = channel.write_to_channel("hello");
+	ASSERT_FALSE(written.has_value());
+	EXPECT_EQ(written.error().code, std::make_error_code(std::errc::operation_not_permitted));
+	EXPECT_EQ(written.error().bytes_written, 0u);
+}
+
+TEST_F(FIFO, WriteBeforeOpenReportsBadFileDescriptorAndZeroProgress) {
+	Fifo channel{{.write = true}};
+	const auto written = channel.write_to_channel("hello");
+	ASSERT_FALSE(written.has_value());
+	EXPECT_EQ(written.error().code, std::make_error_code(std::errc::bad_file_descriptor));
+	EXPECT_EQ(written.error().bytes_written, 0u);
+}
+
+TEST_F(FIFO, WriteAndReadPreserveBytes) {
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+	const std::string input = "hello";
+	const auto written = writer.write_to_channel(input);
+	ASSERT_TRUE(written.has_value()) << written.error().code.message();
+
+	std::array<std::byte, 64> buffer;
+	const auto received = reader.read_from_channel(buffer);
+	ASSERT_TRUE(received.has_value()) << received.error().message();
+	ASSERT_LE(*received, buffer.size());
+	EXPECT_EQ(*received, input.size());
+	EXPECT_EQ(std::string(reinterpret_cast<const char*>(buffer.data()), *received), input);
+}
+
+TEST_F(FIFO, BinaryDataCanBeReadInSeveralChunks) {
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+	std::string input(257, 'x');
+	input.front() = '\0';
+	input[50] = ':';
+	input[100] = '\n';
+	input.back() = '\0';
+	const auto written = writer.write_to_channel(input);
+	ASSERT_TRUE(written.has_value()) << written.error().code.message();
+
+	std::string output;
+	std::array<std::byte, 64> buffer;
+	while (output.size() < input.size()) {
+		const auto received = reader.read_from_channel(buffer);
+		ASSERT_TRUE(received.has_value()) << received.error().message();
+		ASSERT_GT(*received, 0u);
+		ASSERT_LE(*received, buffer.size());
+		output.append(reinterpret_cast<const char*>(buffer.data()), *received);
+	}
+	EXPECT_EQ(output, input);
+}
+
+TEST_F(FIFO, ReadDrainsDataBeforeReportingEndOfStream) {
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+	const std::string input = "hello";
+	const auto written = writer.write_to_channel(input);
+	ASSERT_TRUE(written.has_value()) << written.error().code.message();
+	const auto closed = writer.close_channel();
+	ASSERT_TRUE(closed.has_value()) << closed.error().message();
+
+	std::string output;
+	std::array<std::byte, 3> buffer;
+	while (true) {
+		const auto received = reader.read_from_channel(buffer);
+		ASSERT_TRUE(received.has_value()) << received.error().message();
+		ASSERT_LE(*received, buffer.size());
+		if (*received == 0) {
+			break;
+		}
+		output.append(reinterpret_cast<const char*>(buffer.data()), *received);
+	}
+	EXPECT_EQ(output, input);
+}
+
+TEST_F(FIFO, FullNonblockingChannelReportsResourceUnavailableAndZeroProgress) {
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+	// 512 bytes does not exceed the POSIX minimum PIPE_BUF.
+	const std::string block(512, 'x');
+	while (true) {
+		const auto written = writer.write_to_channel(block);
+		if (!written) {
+			EXPECT_EQ(written.error().code, std::make_error_code(std::errc::resource_unavailable_try_again));
+			EXPECT_EQ(written.error().bytes_written, 0u);
+			break;
+		}
+	}
+}
+
+TEST_F(FIFO, PartialWriteErrorReportsTransferredBytes) {
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+	const std::string input(1024 * 1024, 'x');
+	const auto written = writer.write_to_channel(input);
+	if (written) {
+		GTEST_SKIP() << "This FIFO accepted the entire payload; no partial-write error occurred";
+	}
+
+	std::size_t received_bytes = 0;
+	std::array<std::byte, 4096> buffer;
+	while (true) {
+		const auto received = reader.read_from_channel(buffer);
+		if (!received) {
+			ASSERT_EQ(received.error(), std::make_error_code(std::errc::resource_unavailable_try_again));
+			break;
+		}
+		ASSERT_GT(*received, 0u);
+		ASSERT_LE(*received, buffer.size());
+		received_bytes += *received;
+	}
+	ASSERT_GT(received_bytes, 0u);
+	EXPECT_EQ(written.error().code, std::make_error_code(std::errc::resource_unavailable_try_again));
+	EXPECT_EQ(written.error().bytes_written, received_bytes);
 }
 
 int main(int argc, char* argv[]) {
