@@ -1,18 +1,20 @@
 module;
+#include <atomic>
 #include <cerrno>
 #include <signal.h>
 import std;
 
 export module sigint_handler;
 
-volatile sig_atomic_t stop_requested = 0;
+std::atomic_bool  stop_requested{false};
+static_assert(std::atomic<bool>::is_always_lock_free);
 
 void handle_interrupt(int) noexcept {
-	stop_requested = 1;
+	stop_requested.store(true);
 }
 
 export bool sigint_stop_requested() noexcept {
-	return stop_requested != 0;
+	return stop_requested.load();
 }
 
 export int define_sigint_behavior() {

@@ -62,7 +62,7 @@ public:
 		else if (perms.read){
 			fd = open(channel_name.c_str(), O_RDONLY);
 		}
-		if (fd != -1){
+		if (fd == -1){
 			return std::unexpected(std::error_code{errno, std::generic_category()});
 		}
 		return fd;
