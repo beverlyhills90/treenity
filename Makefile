@@ -55,12 +55,16 @@ re:
 	$(MAKE) all
 
 test: build/build.ninja
-	cmake --build build --target testserv testhashmap
+	cmake --build build --target testserv testhashmap testfifo
 	ctest --test-dir build --output-on-failure --no-tests=error
 
 test-hashmap: build/build.ninja
 	cmake --build build --target testhashmap
 	./build/testhashmap
+
+test-fifo: build/build.ninja
+	cmake --build build --target testfifo
+	./build/testfifo
 
 build-tsan/build.ninja: CMakeLists.txt Makefile
 	cmake -S . -B build-tsan -G Ninja \

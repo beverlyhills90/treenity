@@ -10,5 +10,4 @@ int main(int argc,char *argv[]){
     if (res == -1){
         return 1;
     }
-    return write_channel.write_to_channel("Hello World");
 }

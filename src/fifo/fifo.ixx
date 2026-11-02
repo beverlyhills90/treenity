@@ -60,6 +60,7 @@ public:
 		if (res == -1){
 			return std::unexpected(std::error_code{errno, std::generic_category()});
 		}
+		return {};
 	}
 
 	std::expected<void, std::error_code> unlink_channel(){
@@ -70,6 +71,7 @@ public:
 		if (result == -1){
 			return std::unexpected(std::error_code{errno, std::generic_category()});
 		}
+		return {};
 	}
 
 	std::expected<void, std::error_code> write_to_channel(std::string_view input){
@@ -80,6 +82,7 @@ public:
 		if (res == -1){
 			return std::unexpected(std::error_code{errno, std::generic_category()});
 		}
+		return {};
 	}
 
 	std::expected<int, std::error_code> read_from_channel(){
