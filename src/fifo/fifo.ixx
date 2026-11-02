@@ -28,9 +28,19 @@ private:
 
 public:
 	Fifo(Permissons permissions):
+		fd(-1),
 		perms(permissions)
 	{
 
+	}
+
+	~Fifo() {
+		if (fd != -1){
+			close_channel();
+		}
+		if(perms.owner){
+			unlink_channel();
+		}
 	}
 
 	std::expected<int, std::error_code> create_channel(const std::string& channel_name){
