@@ -64,7 +64,7 @@ test-hashmap: build/build.ninja
 
 test-fifo: build/build.ninja
 	cmake --build build --target testfifo
-	./build/testfifo
+	ctest --test-dir build --output-on-failure --no-tests=error -R '^FIFO[.]'
 
 build-tsan/build.ninja: CMakeLists.txt Makefile
 	cmake -S . -B build-tsan -G Ninja \
@@ -80,4 +80,4 @@ tsan: build-tsan/build.ninja
 mac: all
 re-mac: re
 
-.PHONY: all mac hashmap clean fclean re re-mac test test-hashmap tsan
+.PHONY: all mac hashmap clean fclean re re-mac test test-hashmap test-fifo tsan
