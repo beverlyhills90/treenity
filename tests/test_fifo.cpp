@@ -87,9 +87,7 @@ TEST(FIFO, TwoChannelHolders){
 int main(int argc, char* argv[]) {
     testing::InitGoogleTest(&argc, argv);
 
-    SIGINTHandler handler;
-
-    if (!handler.define_handler()) {
+    if (!define_sigint_behavior()) {
         return 1;
     }
 
