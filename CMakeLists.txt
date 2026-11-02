@@ -32,6 +32,7 @@ target_sources(fifo_core
     PUBLIC
     FILE_SET CXX_MODULES FILES
     src/fifo/fifo.ixx
+    src/fifo/sigint_handler.ixx
 )
 target_compile_options(fifo_core PRIVATE -Wall -Wextra -Wconversion)
 
@@ -73,7 +74,7 @@ target_link_libraries(testhashmap PRIVATE hashmap_core GTest::gtest_main)
 
 add_executable(testfifo EXCLUDE_FROM_ALL tests/test_fifo.cpp)
 target_compile_options(testfifo PRIVATE -Wall -Wextra -Wconversion)
-target_link_libraries(testfifo PRIVATE fifo_core GTest::gtest_main)
+target_link_libraries(testfifo PRIVATE fifo_core GTest::gtest)
 
 
 enable_testing()
