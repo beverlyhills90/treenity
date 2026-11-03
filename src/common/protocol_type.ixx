@@ -14,6 +14,8 @@ export struct MSG{
     std::string key;
     std::string value;
 
+    bool operator==(const MSG&) const = default;
+
     auto serialize() const -> std::vector<std::byte>{
         auto w = Writer{};
         auto payload_len = static_cast<std::uint32_t>(key.length() + value.length() + 3 * 4);
@@ -54,6 +56,8 @@ export struct MSG{
 export struct SHUTDOWN{
     static constexpr std::uint8_t type = static_cast<std::uint8_t>(TYPE::SHUTDOWN);
 
+    bool operator==(const SHUTDOWN&) const = default;
+
     auto serialize() const -> std::vector<std::byte>{
         auto w = Writer{};
         w.u8(type);
@@ -77,6 +81,8 @@ export struct CREATE{
     static constexpr std::uint8_t type = static_cast<std::uint8_t>(TYPE::CREATE);
     std::string reply_path;
     std::string topic;
+
+    bool operator==(const CREATE&) const = default;
 
     auto serialize() const -> std::vector<std::byte>{
         auto w = Writer{};
@@ -113,6 +119,8 @@ export struct LIST{
     static constexpr std::uint8_t type = static_cast<std::uint8_t>(TYPE::LIST);
     std::string reply_path;
 
+    bool operator==(const LIST&) const = default;
+
     auto serialize() const -> std::vector<std::byte>{
         auto w = Writer{};
         auto payload_len = static_cast<std::uint32_t>(reply_path.length() + 4);
@@ -143,6 +151,8 @@ export struct PRODUCE_OPEN{
     static constexpr std::uint8_t type = static_cast<std::uint8_t>(TYPE::PRODUCE_OPEN);
     std::string reply_path;
     std::string topic;
+
+    bool operator==(const PRODUCE_OPEN&) const = default;
 
     auto serialize() const -> std::vector<std::byte>{
         auto w = Writer{};
@@ -182,6 +192,8 @@ export struct PRODUCE{
     std::string topic;
     std::string key;
     std::string value;
+
+    bool operator==(const PRODUCE&) const = default;
 
     auto serialize() const -> std::vector<std::byte>{
         auto w = Writer{};
@@ -241,6 +253,8 @@ export struct SUBSCRIBE{
     std::string prefix;
     std::uint8_t has_offset;
     std::uint32_t offset; // only on the wire when has_offset == 1
+
+    bool operator==(const SUBSCRIBE&) const = default;
 
     auto serialize() const -> std::vector<std::byte>{
         auto w = Writer{};
@@ -312,6 +326,8 @@ export struct COMMIT{
     std::string client_id;
     std::uint32_t next_offset;
 
+    bool operator==(const COMMIT&) const = default;
+
     auto serialize() const -> std::vector<std::byte>{
         auto w = Writer{};
         auto payload_len = static_cast<std::uint32_t>(reply_path.length() + client_id.length() + 3 * 4);
@@ -351,6 +367,8 @@ export struct DISCONNECT{
     std::string reply_path; // always empty
     std::string client_id;
 
+    bool operator==(const DISCONNECT&) const = default;
+
     auto serialize() const -> std::vector<std::byte>{
         auto w = Writer{};
         auto payload_len = static_cast<std::uint32_t>(reply_path.length() + client_id.length() + 2 * 4);
@@ -385,6 +403,8 @@ export struct INFO{
     static constexpr std::uint8_t type = static_cast<std::uint8_t>(TYPE::INFO);
     std::string reply_path;
     std::string client_id;
+
+    bool operator==(const INFO&) const = default;
 
     auto serialize() const -> std::vector<std::byte>{
         auto w = Writer{};
@@ -423,6 +443,8 @@ export struct RESPONSE{
     std::uint8_t request_type;
     std::uint8_t status;
     std::string text;
+
+    bool operator==(const RESPONSE&) const = default;
 
     auto serialize() const -> std::vector<std::byte>{
         auto w = Writer{};
