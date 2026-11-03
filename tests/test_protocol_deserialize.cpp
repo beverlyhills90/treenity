@@ -8,12 +8,12 @@ import protocol;
 
 namespace {
 
-// Decoding what serialize() wrote gives a value with the same fields.
-template <typename T, typename Same>
-void expect_round_trip(const T& value, Same same) {
+// Decoding what serialize() wrote gives an equal value.
+template <typename T>
+void expect_round_trip(const T& value) {
     auto decoded = T::deserialize(value.serialize());
     ASSERT_TRUE(decoded.has_value());
-    same(*decoded, value);
+    EXPECT_EQ(*decoded, value);
 }
 
 // A frame cut short at any byte is rejected, never read past its end.
@@ -44,9 +44,9 @@ void expect_len_mismatch_fails(const T& value) {
     EXPECT_FALSE(T::deserialize(frame).has_value());
 }
 
-template <typename T, typename Same>
-void expect_decoder_is_strict(const T& value, Same same) {
-    expect_round_trip(value, same);
+template <typename T>
+void expect_decoder_is_strict(const T& value) {
+    expect_round_trip(value);
     expect_cut_fails(value);
     expect_trailing_byte_fails(value);
     expect_len_mismatch_fails(value);
@@ -57,7 +57,7 @@ void expect_decoder_is_strict(const T& value, Same same) {
 // --- SHUTDOWN ---
 
 TEST(ProtocolDeserialize, ShutdownRoundTrip) {
-    EXPECT_TRUE(SHUTDOWN::deserialize(SHUTDOWN{}.serialize()).has_value());
+    expect_round_trip(SHUTDOWN{});
 }
 
 TEST(ProtocolDeserialize, ShutdownCutFails) {
@@ -78,38 +78,21 @@ TEST(ProtocolDeserialize, ShutdownNonZeroLenFails) {
 // --- requests ---
 
 TEST(ProtocolDeserialize, Create) {
-    expect_decoder_is_strict(CREATE{.reply_path = "/tmp/reply", .topic = "user_events"},
-        [](const CREATE& got, const CREATE& want) {
-            EXPECT_EQ(got.reply_path, want.reply_path);
-            EXPECT_EQ(got.topic, want.topic);
-        });
+    expect_decoder_is_strict(CREATE{.reply_path = "/tmp/reply", .topic = "user_events"});
 }
 
 TEST(ProtocolDeserialize, List) {
-    expect_decoder_is_strict(LIST{.reply_path = "/tmp/reply"},
-        [](const LIST& got, const LIST& want) {
-            EXPECT_EQ(got.reply_path, want.reply_path);
-        });
+    expect_decoder_is_strict(LIST{.reply_path = "/tmp/reply"});
 }
 
 TEST(ProtocolDeserialize, ProduceOpen) {
-    expect_decoder_is_strict(PRODUCE_OPEN{.reply_path = "/tmp/reply", .topic = "user_events"},
-        [](const PRODUCE_OPEN& got, const PRODUCE_OPEN& want) {
-            EXPECT_EQ(got.reply_path, want.reply_path);
-            EXPECT_EQ(got.topic, want.topic);
-        });
+    expect_decoder_is_strict(PRODUCE_OPEN{.reply_path = "/tmp/reply", .topic = "user_events"});
 }
 
 TEST(ProtocolDeserialize, Produce) {
     expect_decoder_is_strict(
         PRODUCE{.reply_path = "/tmp/reply", .topic = "user_events",
-                .key = "user.create", .value = R"({"user":"reach","age":25})"},
-        [](const PRODUCE& got, const PRODUCE& want) {
-            EXPECT_EQ(got.reply_path, want.reply_path);
-            EXPECT_EQ(got.topic, want.topic);
-            EXPECT_EQ(got.key, want.key);
-            EXPECT_EQ(got.value, want.value);
-        });
+                .key = "user.create", .value = R"({"user":"reach","age":25})"});
 }
 
 TEST(ProtocolDeserialize, ProduceKeepsNullAndColonBytes) {
@@ -118,34 +101,19 @@ TEST(ProtocolDeserialize, ProduceKeepsNullAndColonBytes) {
                            .key = "a:b\0c"s, .value = "\0x:y\0"s};
     ASSERT_EQ(produce.key.size(), 5u);
     ASSERT_EQ(produce.value.size(), 5u);
-    expect_round_trip(produce, [](const PRODUCE& got, const PRODUCE& want) {
-        EXPECT_EQ(got.key, want.key);
-        EXPECT_EQ(got.value, want.value);
-    });
-}
-
-static void same_subscribe(const SUBSCRIBE& got, const SUBSCRIBE& want) {
-    EXPECT_EQ(got.reply_path, want.reply_path);
-    EXPECT_EQ(got.client_id, want.client_id);
-    EXPECT_EQ(got.topic, want.topic);
-    EXPECT_EQ(got.prefix, want.prefix);
-    EXPECT_EQ(got.has_offset, want.has_offset);
-    if (want.has_offset == 1)
-        EXPECT_EQ(got.offset, want.offset);
+    expect_round_trip(produce);
 }
 
 TEST(ProtocolDeserialize, SubscribeWithoutOffset) {
     expect_decoder_is_strict(
         SUBSCRIBE{.reply_path = "/tmp/reply", .client_id = "client0", .topic = "user_events",
-                  .prefix = "user.create", .has_offset = 0, .offset = 0},
-        same_subscribe);
+                  .prefix = "user.create", .has_offset = 0, .offset = 0});
 }
 
 TEST(ProtocolDeserialize, SubscribeWithOffset) {
     expect_decoder_is_strict(
         SUBSCRIBE{.reply_path = "/tmp/reply", .client_id = "client0", .topic = "user_events",
-                  .prefix = "user.create", .has_offset = 1, .offset = 0x01020304},
-        same_subscribe);
+                  .prefix = "user.create", .has_offset = 1, .offset = 0x01020304});
 }
 
 TEST(ProtocolDeserialize, SubscribeExplicitZeroOffsetIsKept) {
@@ -167,44 +135,23 @@ TEST(ProtocolDeserialize, SubscribeHasOffsetOtherThanZeroOrOneFails) {
 }
 
 TEST(ProtocolDeserialize, Commit) {
-    expect_decoder_is_strict(COMMIT{.reply_path = "", .client_id = "client0", .next_offset = 4},
-        [](const COMMIT& got, const COMMIT& want) {
-            EXPECT_EQ(got.reply_path, want.reply_path);
-            EXPECT_EQ(got.client_id, want.client_id);
-            EXPECT_EQ(got.next_offset, want.next_offset);
-        });
+    expect_decoder_is_strict(COMMIT{.reply_path = "", .client_id = "client0", .next_offset = 4});
 }
 
 TEST(ProtocolDeserialize, Disconnect) {
-    expect_decoder_is_strict(DISCONNECT{.reply_path = "", .client_id = "client0"},
-        [](const DISCONNECT& got, const DISCONNECT& want) {
-            EXPECT_EQ(got.reply_path, want.reply_path);
-            EXPECT_EQ(got.client_id, want.client_id);
-        });
+    expect_decoder_is_strict(DISCONNECT{.reply_path = "", .client_id = "client0"});
 }
 
 TEST(ProtocolDeserialize, Info) {
-    expect_decoder_is_strict(INFO{.reply_path = "/tmp/reply", .client_id = "client0"},
-        [](const INFO& got, const INFO& want) {
-            EXPECT_EQ(got.reply_path, want.reply_path);
-            EXPECT_EQ(got.client_id, want.client_id);
-        });
+    expect_decoder_is_strict(INFO{.reply_path = "/tmp/reply", .client_id = "client0"});
 }
 
 // --- RESPONSE ---
 
 TEST(ProtocolDeserialize, Response) {
-    expect_decoder_is_strict(RESPONSE{.request_type = 16, .status = 2, .text = "topic already exists"},
-        [](const RESPONSE& got, const RESPONSE& want) {
-            EXPECT_EQ(got.request_type, want.request_type);
-            EXPECT_EQ(got.status, want.status);
-            EXPECT_EQ(got.text, want.text);
-        });
+    expect_decoder_is_strict(RESPONSE{.request_type = 16, .status = 2, .text = "topic already exists"});
 }
 
 TEST(ProtocolDeserialize, ResponseEmptyText) {
-    expect_round_trip(RESPONSE{.request_type = 17, .status = 0, .text = ""},
-        [](const RESPONSE& got, const RESPONSE& want) {
-            EXPECT_EQ(got.text, want.text);
-        });
+    expect_round_trip(RESPONSE{.request_type = 17, .status = 0, .text = ""});
 }
