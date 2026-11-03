@@ -4,6 +4,7 @@ import protocol;
 import readwrite;
 
 
+
 TEST(Protocol,WriterU8){
     auto w = Writer{};
     w.u8(std::uint8_t(11));
@@ -147,8 +148,6 @@ TEST(ProtocolMsg, LenAboveLimitFails){
 }
 
 
-
-
 TEST(ProtocolSHD,SHDSerialize){
     auto shd = SHUTDOWN{};
     auto payload = shd.serialize();
@@ -160,10 +159,129 @@ TEST(ProtocolSHD,SHDSerialize){
 }
 
 
-
 TEST(ProtocolSHD,SHDDeserialize){
     std::vector<std::byte> shutdown{std::byte{0x08}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}};
     auto shd = SHUTDOWN::deserialize(shutdown);
     EXPECT_TRUE(shd.has_value());
     EXPECT_EQ((*shd).type, static_cast<std::uint8_t>(TYPE::SHUTDOWN));
+}
+
+// --- serialize of the client <-> server frames ---
+// Expected bytes follow PROTOCOL.md. `len` is written by hand in each test,
+// so a wrong length in serialize() shows up here.
+// Strings used: reply_path "/r" (2), topic "t", client_id "c", prefix "p",
+// key "k", value "v" (1 byte each).
+
+TEST(ProtocolSerialize, Create){
+    auto expected = as_bytes({
+        0x10,                       // type = CREATE
+        0x0B, 0x00, 0x00, 0x00,     // len = 11
+        0x02, 0x00, 0x00, 0x00, '/', 'r',
+        0x01, 0x00, 0x00, 0x00, 't',
+    });
+    EXPECT_EQ((CREATE{.reply_path = "/r", .topic = "t"}).serialize(), expected);
+}
+
+TEST(ProtocolSerialize, List){
+    auto expected = as_bytes({
+        0x11,                       // type = LIST
+        0x06, 0x00, 0x00, 0x00,     // len = 6
+        0x02, 0x00, 0x00, 0x00, '/', 'r',
+    });
+    EXPECT_EQ((LIST{.reply_path = "/r"}).serialize(), expected);
+}
+
+TEST(ProtocolSerialize, ProduceOpen){
+    auto expected = as_bytes({
+        0x12,                       // type = PRODUCE_OPEN
+        0x0B, 0x00, 0x00, 0x00,     // len = 11
+        0x02, 0x00, 0x00, 0x00, '/', 'r',
+        0x01, 0x00, 0x00, 0x00, 't',
+    });
+    EXPECT_EQ((PRODUCE_OPEN{.reply_path = "/r", .topic = "t"}).serialize(), expected);
+}
+
+TEST(ProtocolSerialize, Produce){
+    auto expected = as_bytes({
+        0x13,                       // type = PRODUCE
+        0x15, 0x00, 0x00, 0x00,     // len = 21
+        0x02, 0x00, 0x00, 0x00, '/', 'r',
+        0x01, 0x00, 0x00, 0x00, 't',
+        0x01, 0x00, 0x00, 0x00, 'k',
+        0x01, 0x00, 0x00, 0x00, 'v',
+    });
+    EXPECT_EQ((PRODUCE{.reply_path = "/r", .topic = "t", .key = "k", .value = "v"}).serialize(), expected);
+}
+
+TEST(ProtocolSerialize, SubscribeWithoutOffset){
+    auto expected = as_bytes({
+        0x14,                       // type = SUBSCRIBE
+        0x16, 0x00, 0x00, 0x00,     // len = 22
+        0x02, 0x00, 0x00, 0x00, '/', 'r',
+        0x01, 0x00, 0x00, 0x00, 'c',
+        0x01, 0x00, 0x00, 0x00, 't',
+        0x01, 0x00, 0x00, 0x00, 'p',
+        0x00,                       // has_offset = 0, no offset follows
+    });
+    auto sub = SUBSCRIBE{.reply_path = "/r", .client_id = "c", .topic = "t", .prefix = "p",
+                         .has_offset = 0, .offset = 0};
+    EXPECT_EQ(sub.serialize(), expected);
+}
+
+TEST(ProtocolSerialize, SubscribeWithOffset){
+    auto expected = as_bytes({
+        0x14,                       // type = SUBSCRIBE
+        0x1A, 0x00, 0x00, 0x00,     // len = 26
+        0x02, 0x00, 0x00, 0x00, '/', 'r',
+        0x01, 0x00, 0x00, 0x00, 'c',
+        0x01, 0x00, 0x00, 0x00, 't',
+        0x01, 0x00, 0x00, 0x00, 'p',
+        0x01,                       // has_offset = 1
+        0x04, 0x03, 0x02, 0x01,     // offset = 0x01020304
+    });
+    auto sub = SUBSCRIBE{.reply_path = "/r", .client_id = "c", .topic = "t", .prefix = "p",
+                         .has_offset = 1, .offset = 0x01020304};
+    EXPECT_EQ(sub.serialize(), expected);
+}
+
+TEST(ProtocolSerialize, Commit){
+    auto expected = as_bytes({
+        0x15,                       // type = COMMIT
+        0x0D, 0x00, 0x00, 0x00,     // len = 13
+        0x00, 0x00, 0x00, 0x00,     // empty reply_path
+        0x01, 0x00, 0x00, 0x00, 'c',
+        0x05, 0x00, 0x00, 0x00,     // next_offset = 5
+    });
+    EXPECT_EQ((COMMIT{.reply_path = "", .client_id = "c", .next_offset = 5}).serialize(), expected);
+}
+
+TEST(ProtocolSerialize, Disconnect){
+    auto expected = as_bytes({
+        0x16,                       // type = DISCONNECT
+        0x09, 0x00, 0x00, 0x00,     // len = 9
+        0x00, 0x00, 0x00, 0x00,     // empty reply_path
+        0x01, 0x00, 0x00, 0x00, 'c',
+    });
+    EXPECT_EQ((DISCONNECT{.reply_path = "", .client_id = "c"}).serialize(), expected);
+}
+
+TEST(ProtocolSerialize, Info){
+    auto expected = as_bytes({
+        0x17,                       // type = INFO
+        0x0B, 0x00, 0x00, 0x00,     // len = 11
+        0x02, 0x00, 0x00, 0x00, '/', 'r',
+        0x01, 0x00, 0x00, 0x00, 'c',
+    });
+    EXPECT_EQ((INFO{.reply_path = "/r", .client_id = "c"}).serialize(), expected);
+}
+
+TEST(ProtocolSerialize, Response){
+    auto expected = as_bytes({
+        0x20,                       // type = RESPONSE
+        0x08, 0x00, 0x00, 0x00,     // len = 8
+        0x14,                       // request_type = SUBSCRIBE (20)
+        0x00,                       // status = 0, success
+        0x02, 0x00, 0x00, 0x00, 'o', 'k',
+    });
+    EXPECT_EQ((RESPONSE{.request_type = 20, .status = 0, .text = "ok"}).serialize(), expected);
 }
