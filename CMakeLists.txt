@@ -23,6 +23,8 @@ add_library(common_core)
 target_sources(common_core
     PUBLIC
     FILE_SET CXX_MODULES FILES
+    src/common/protoRW.ixx
+    src/common/protocol_type.ixx
     src/common/protocol.ixx
 )
 target_compile_options(common_core PRIVATE -Wall -Wextra -Wconversion)
