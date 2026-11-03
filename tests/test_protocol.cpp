@@ -71,12 +71,6 @@ static auto as_bytes(std::initializer_list<unsigned char> list) -> std::vector<s
     return out;
 }
 
-static void expect_same(const MSG& got, const MSG& want) {
-    EXPECT_EQ(got.offset, want.offset);
-    EXPECT_EQ(got.key, want.key);
-    EXPECT_EQ(got.value, want.value);
-}
-
 TEST(ProtocolMsg, MatchesProtocolExample){
     auto expected = as_bytes({
         0x01,                                                        // type = MSG
@@ -94,21 +88,21 @@ TEST(ProtocolMsg, MatchesProtocolExample){
 TEST(ProtocolMsg, RoundTrip){
     auto decoded = MSG::deserialize(subject_msg.serialize());
     ASSERT_TRUE(decoded.has_value());
-    expect_same(*decoded, subject_msg);
+    EXPECT_EQ(*decoded, subject_msg);
 }
 
 TEST(ProtocolMsg, RoundTripLargeOffset){
     auto msg = MSG{.offset = 0x01020304, .key = "k", .value = "v"};
     auto decoded = MSG::deserialize(msg.serialize());
     ASSERT_TRUE(decoded.has_value());
-    expect_same(*decoded, msg);
+    EXPECT_EQ(*decoded, msg);
 }
 
 TEST(ProtocolMsg, RoundTripEmptyKeyAndValue){
     auto msg = MSG{.offset = 7, .key = "", .value = ""};
     auto decoded = MSG::deserialize(msg.serialize());
     ASSERT_TRUE(decoded.has_value());
-    expect_same(*decoded, msg);
+    EXPECT_EQ(*decoded, msg);
 }
 
 TEST(ProtocolMsg, RoundTripNullAndColonBytes){
@@ -118,7 +112,7 @@ TEST(ProtocolMsg, RoundTripNullAndColonBytes){
     ASSERT_EQ(msg.value.size(), 5u);
     auto decoded = MSG::deserialize(msg.serialize());
     ASSERT_TRUE(decoded.has_value());
-    expect_same(*decoded, msg);
+    EXPECT_EQ(*decoded, msg);
 }
 
 TEST(ProtocolMsg, CutAtAnyByteFails){
