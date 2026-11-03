@@ -27,7 +27,7 @@ TEST(ChannelTest, KeepsOrder){
             for(;;) {
                 auto res_tmp = shred_chan->receive();
                 if(res_tmp.has_value()){
-                    res.push_back(*res_tmp);                    
+                    res.push_back(*res_tmp);
                 }
                 else {
                     break;
@@ -93,7 +93,7 @@ TEST(ChannelTest, ClosedEmptyReturnsNullopt){
             for(;;) {
                 auto res_tmp = shred_chan->receive();
                 if(res_tmp.has_value()){
-                    res.push_back(*res_tmp);                    
+                    res.push_back(*res_tmp);
                 }
                 else {
                     break;
@@ -117,7 +117,7 @@ TEST(ChannelTest, DrainsAfterClose){
                 for(;;) {
                     auto res_tmp = shred_chan->receive();
                     if(res_tmp.has_value()){
-                        res.push_back(*res_tmp);                    
+                        res.push_back(*res_tmp);
                     }
                     else {
                         break;
@@ -141,7 +141,7 @@ TEST(ChannelTest, DrainsAfterClose){
 TEST(ChannelTest, MoveOnlyType){
     std::unique_ptr<int> res_ptr;
     std::unique_ptr<int> send_ptr = std::make_unique<int>(87);
-    
+
     auto shred_chan = std::make_shared<chan::Channel<std::unique_ptr<int>>>();
 
     {
@@ -149,7 +149,7 @@ TEST(ChannelTest, MoveOnlyType){
             for(;;) {
                 auto res_tmp = shred_chan->receive();
                 if(res_tmp.has_value()){
-                    res_ptr = std::move(*res_tmp);                  
+                    res_ptr = std::move(*res_tmp);
                 }
                 else {
                     break;
@@ -160,9 +160,9 @@ TEST(ChannelTest, MoveOnlyType){
         EXPECT_TRUE(sended);
         shred_chan->close();
         EXPECT_TRUE(shred_chan->is_close());
-    
+
     }
-    
+
     EXPECT_EQ(*res_ptr,87);
 }
 
@@ -175,7 +175,7 @@ TEST(ChannelTest, MoveOnlyAcrossThreads){
             for(;;) {
                 auto res_tmp = shred_chan->receive();
                 if(res_tmp.has_value()){
-                    res_ptr = std::move(*res_tmp);                  
+                    res_ptr = std::move(*res_tmp);
                 }
                 else {
                     break;
@@ -191,7 +191,7 @@ TEST(ChannelTest, MoveOnlyAcrossThreads){
                 EXPECT_TRUE(sended);
                 shred_chan->close();
                 EXPECT_TRUE(shred_chan->is_close());
-                
+
             });
         }
     }
@@ -215,7 +215,7 @@ TEST(ChannelTest, CloseWakesBlockedReceiver){
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 shred_chan->close();
                 EXPECT_TRUE(shred_chan->is_close());
-                
+
             });
         }
     }
@@ -253,4 +253,3 @@ TEST(ChannelTest, LoadKeepsAllInOrder){
     }
     EXPECT_EQ(result,expected_vec);
 }
-
