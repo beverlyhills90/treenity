@@ -90,7 +90,7 @@ target_link_libraries(testfifo PRIVATE fifo_core GTest::gtest)
 
 add_executable(test_frame EXCLUDE_FROM_ALL tests/test_frame_parser.cpp)
 target_compile_options(test_frame PRIVATE -Wall -Wextra -Wconversion)
-target_link_libraries(test_frame PRIVATE frame_core GTest::gtest_main)
+target_link_libraries(test_frame PRIVATE frame_core common_core GTest::gtest_main)
 
 
 enable_testing()
