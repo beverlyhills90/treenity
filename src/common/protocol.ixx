@@ -33,7 +33,7 @@ std::optional<std::uint8_t> get_type(const std::span<std::byte> data){
     return type;
 }
 
-export std::optional<Frame> frame_dispatcher(std::span<std::byte> raw_command){
+export std::optional<Frame> frame_dispatcher(const std::span<std::byte> raw_command){
     auto type = get_type(raw_command);
     if (!type.has_value())
         return std::nullopt;
