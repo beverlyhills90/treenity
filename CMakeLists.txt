@@ -92,6 +92,10 @@ add_executable(test_frame EXCLUDE_FROM_ALL tests/test_frame_parser.cpp)
 target_compile_options(test_frame PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_frame PRIVATE frame_core common_core GTest::gtest_main)
 
+add_executable(test_frame_dispatcher EXCLUDE_FROM_ALL tests/test_frame_dispatcher.cpp)
+target_compile_options(test_frame_dispatcher PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(test_frame_dispatcher PRIVATE frame_core common_core GTest::gtest_main)
+
 
 enable_testing()
 include(GoogleTest)
@@ -99,3 +103,4 @@ gtest_discover_tests(testserv PROPERTIES TIMEOUT 10)
 gtest_discover_tests(testhashmap PROPERTIES TIMEOUT 10)
 gtest_discover_tests(testfifo PROPERTIES TIMEOUT 5)
 gtest_discover_tests(test_frame TEST_PREFIX "FrameParser." PROPERTIES TIMEOUT 5)
+gtest_discover_tests(test_frame_dispatcher TEST_PREFIX "FrameDispatcher." PROPERTIES TIMEOUT 5)
