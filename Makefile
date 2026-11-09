@@ -55,7 +55,7 @@ re:
 	$(MAKE) all
 
 test: build/build.ninja
-	cmake --build build --target testserv testhashmap testfifo
+	cmake --build build --target testserv testhashmap testfifo test_frame
 	ctest --test-dir build --output-on-failure --no-tests=error
 
 test-hashmap: build/build.ninja
@@ -66,6 +66,10 @@ test-fifo: build/build.ninja
 	cmake --build build --target testfifo
 	ctest --test-dir build --output-on-failure --no-tests=error -R '^FIFO[.]'
 
+test-frame-parser: build/build.ninja
+	cmake --build build --target test_frame
+	ctest --test-dir build --output-on-failure --no-tests=error -R '^FrameParser[.]'
+
 build-tsan/build.ninja: CMakeLists.txt Makefile
 	cmake -S . -B build-tsan -G Ninja \
 	    -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
@@ -73,11 +77,11 @@ build-tsan/build.ninja: CMakeLists.txt Makefile
 	    $(COMPILER_FLAGS)
 
 tsan: build-tsan/build.ninja
-	cmake --build build-tsan --target testserv testhashmap testfifo
+	cmake --build build-tsan --target testserv testhashmap testfifo test_frame
 	ctest --test-dir build-tsan --output-on-failure --no-tests=error
 
 # old names, kept so `make mac` / `make re-mac` still work
 mac: all
 re-mac: re
 
-.PHONY: all mac hashmap clean fclean re re-mac test test-hashmap test-fifo tsan
+.PHONY: all mac hashmap clean fclean re re-mac test test-hashmap test-fifo test-frame-parser tsan

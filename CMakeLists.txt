@@ -38,6 +38,15 @@ target_sources(fifo_core
 )
 target_compile_options(fifo_core PRIVATE -Wall -Wextra -Wconversion)
 
+add_library(frame_core EXCLUDE_FROM_ALL)
+target_sources(frame_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/frame_parser/frame_parser.ixx
+)
+target_compile_options(frame_core PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(frame_core PUBLIC fifo_core)
+
 add_executable(server src/server/main.cpp)
 add_executable(client src/client/main.cpp)
 target_link_libraries(server PRIVATE server_core common_core fifo_core)
@@ -79,8 +88,14 @@ target_compile_options(testfifo PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(testfifo PRIVATE fifo_core GTest::gtest)
 
 
+add_executable(test_frame EXCLUDE_FROM_ALL tests/test_frame_parser.cpp)
+target_compile_options(test_frame PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(test_frame PRIVATE frame_core common_core GTest::gtest_main)
+
+
 enable_testing()
 include(GoogleTest)
 gtest_discover_tests(testserv PROPERTIES TIMEOUT 10)
 gtest_discover_tests(testhashmap PROPERTIES TIMEOUT 10)
 gtest_discover_tests(testfifo PROPERTIES TIMEOUT 5)
+gtest_discover_tests(test_frame TEST_PREFIX "FrameParser." PROPERTIES TIMEOUT 5)
