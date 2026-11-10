@@ -9,6 +9,7 @@ export class TopicRegistry{
 private:
 	std::unordered_map<std::string, Topic> topics;
 public:
+	TopicRegistry() = default;
 	TopicRegistry(const TopicRegistry&) = delete;
 	TopicRegistry &operator=(const TopicRegistry&)= delete;
 
