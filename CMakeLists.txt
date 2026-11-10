@@ -29,6 +29,15 @@ target_sources(common_core
 )
 target_compile_options(common_core PRIVATE -Wall -Wextra -Wconversion)
 
+add_library(topic_registry_core)
+target_sources(topic_registry_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/server/topics/topic_registry.ixx
+)
+target_compile_options(topic_registry_core PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(topic_registry_core PUBLIC server_core common_core)
+
 add_library(fifo_core EXCLUDE_FROM_ALL)
 target_sources(fifo_core
     PUBLIC
@@ -49,7 +58,7 @@ target_link_libraries(frame_core PUBLIC fifo_core)
 
 add_executable(server src/server/main.cpp)
 add_executable(client src/client/main.cpp)
-target_link_libraries(server PRIVATE server_core common_core fifo_core)
+target_link_libraries(server PRIVATE topic_registry_core fifo_core)
 target_link_libraries(client PRIVATE common_core fifo_core)
 target_compile_options(server PRIVATE  -Wall -Wextra )#-Wconversion
 target_compile_options(client PRIVATE  -Wall -Wextra )
@@ -96,6 +105,10 @@ add_executable(test_frame_dispatcher EXCLUDE_FROM_ALL tests/test_frame_dispatche
 target_compile_options(test_frame_dispatcher PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_frame_dispatcher PRIVATE frame_core common_core GTest::gtest_main)
 
+add_executable(test_topic_registry EXCLUDE_FROM_ALL tests/test_topic_registry.cpp)
+target_compile_options(test_topic_registry PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(test_topic_registry PRIVATE topic_registry_core GTest::gtest_main)
+
 
 enable_testing()
 include(GoogleTest)
@@ -104,3 +117,4 @@ gtest_discover_tests(testhashmap PROPERTIES TIMEOUT 10)
 gtest_discover_tests(testfifo PROPERTIES TIMEOUT 5)
 gtest_discover_tests(test_frame TEST_PREFIX "FrameParser." PROPERTIES TIMEOUT 5)
 gtest_discover_tests(test_frame_dispatcher TEST_PREFIX "FrameDispatcher." PROPERTIES TIMEOUT 5)
+gtest_discover_tests(test_topic_registry TEST_PREFIX "TopicRegistry." PROPERTIES TIMEOUT 10)

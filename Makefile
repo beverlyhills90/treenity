@@ -55,7 +55,7 @@ re:
 	$(MAKE) all
 
 test: build/build.ninja
-	cmake --build build --target testserv testhashmap testfifo test_frame test_frame_dispatcher
+	cmake --build build --target testserv testhashmap testfifo test_frame test_frame_dispatcher test_topic_registry
 	ctest --test-dir build --output-on-failure --no-tests=error
 
 test-hashmap: build/build.ninja
@@ -74,6 +74,10 @@ test-frame-dispatcher: build/build.ninja
 	cmake --build build --target test_frame_dispatcher
 	ctest --test-dir build --output-on-failure --no-tests=error -R '^FrameDispatcher[.]'
 
+test-topic-registry: build/build.ninja
+	cmake --build build --target test_topic_registry
+	ctest --test-dir build --output-on-failure --no-tests=error -R '^TopicRegistry[.]'
+
 build-tsan/build.ninja: CMakeLists.txt Makefile
 	cmake -S . -B build-tsan -G Ninja \
 	    -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
@@ -81,11 +85,11 @@ build-tsan/build.ninja: CMakeLists.txt Makefile
 	    $(COMPILER_FLAGS)
 
 tsan: build-tsan/build.ninja
-	cmake --build build-tsan --target testserv testhashmap testfifo test_frame test_frame_dispatcher
+	cmake --build build-tsan --target testserv testhashmap testfifo test_frame test_frame_dispatcher test_topic_registry
 	ctest --test-dir build-tsan --output-on-failure --no-tests=error
 
 # old names, kept so `make mac` / `make re-mac` still work
 mac: all
 re-mac: re
 
-.PHONY: all mac hashmap clean fclean re re-mac test test-hashmap test-fifo test-frame-parser test-frame-dispatcher tsan
+.PHONY: all mac hashmap clean fclean re re-mac test test-hashmap test-fifo test-frame-parser test-frame-dispatcher test-topic-registry tsan

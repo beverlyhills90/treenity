@@ -1,0 +1,34 @@
+module;
+export module topic_registry;
+
+import std;
+import topic;
+import protocol;
+
+export class TopicRegistry{
+private:
+	std::unordered_map<std::string, Topic> topics;
+public:
+	std::optional<int> register_topic(std::string_view topic_name){
+		if (topics.contains(std::string{topic_name}))
+			return std::nullopt;
+		topics.try_emplace(std::string{topic_name}, std::string{topic_name});
+		return 1;
+	}
+
+	Topic* find_topic(std::string_view topic_name){
+		auto topic = topics.find(std::string{topic_name});
+		if (topic == topics.end())
+			return nullptr;
+		return &topic->second;
+	}
+
+	const std::vector<std::string> get_topics_list(){
+		std::vector<std::string> topic_list;
+		for (const auto& [key, topic] : topics){
+			topic_list.push_back(key);
+		}
+		return topic_list;
+	}
+
+};
