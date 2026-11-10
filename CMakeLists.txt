@@ -29,6 +29,14 @@ target_sources(common_core
 )
 target_compile_options(common_core PRIVATE -Wall -Wextra -Wconversion)
 
+add_library(validation_core)
+target_sources(validation_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/validation/validation.ixx
+)
+target_compile_options(validation_core PRIVATE -Wall -Wextra -Wconversion)
+
 add_library(topic_registry_core)
 target_sources(topic_registry_core
     PUBLIC
@@ -36,7 +44,7 @@ target_sources(topic_registry_core
     src/server/topics/topic_registry.ixx
 )
 target_compile_options(topic_registry_core PRIVATE -Wall -Wextra -Wconversion)
-target_link_libraries(topic_registry_core PUBLIC server_core common_core)
+target_link_libraries(topic_registry_core PUBLIC server_core common_core validation_core)
 
 add_library(fifo_core EXCLUDE_FROM_ALL)
 target_sources(fifo_core

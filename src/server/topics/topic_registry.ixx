@@ -4,16 +4,23 @@ export module topic_registry;
 import std;
 import topic;
 import protocol;
+import validation;
 
 export class TopicRegistry{
 private:
 	std::unordered_map<std::string, Topic> topics;
 public:
-	std::optional<int> register_topic(std::string_view topic_name){
+	TopicRegistry() = default;
+	TopicRegistry(const TopicRegistry&) = delete;
+	TopicRegistry &operator=(const TopicRegistry&)= delete;
+
+	std::uint8_t register_topic(std::string_view topic_name){
+		if (!validate_topic_name(std::string{topic_name}))
+			return 1;
 		if (topics.contains(std::string{topic_name}))
-			return std::nullopt;
+			return 2;
 		topics.try_emplace(std::string{topic_name}, std::string{topic_name});
-		return 1;
+		return 0;
 	}
 
 	Topic* find_topic(std::string_view topic_name){
