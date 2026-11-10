@@ -34,6 +34,11 @@ all: build/build.ninja
 	mv build/server .
 	mv build/client .
 
+validation: build/build.ninja
+	cmake --build build --target validation_core
+
+.PHONY: validation
+
 hashmap: build/build.ninja
 	cmake --build build --target hashmap
 	mv build/hashmap .

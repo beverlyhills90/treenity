@@ -1,12 +1,10 @@
 module;
-#include <string>
 export module topic_registry;
 
 import std;
 import topic;
 import protocol;
-
-const std::regex pattern(R"([a-zA-Z0-9_.-]{1,32}$)");
+import validation;
 
 export class TopicRegistry{
 private:
@@ -17,7 +15,7 @@ public:
 	TopicRegistry &operator=(const TopicRegistry&)= delete;
 
 	std::uint8_t register_topic(std::string_view topic_name){
-		if (!std::regex_match(std::string{topic_name}, pattern))
+		if (!validate_topic_name(std::string{topic_name}))
 			return 1;
 		if (topics.contains(std::string{topic_name}))
 			return 2;
