@@ -8,7 +8,7 @@ import protocol;
 TEST(TOPICREGISTRY, EmptySearch){
 	TopicRegistry registry;
 	const auto res = registry.find_topic("test_topic");
-	EXPECT_EQ(res, nullptr);
+	EXPECT_FALSE(res);
 }
 
 TEST(TOPICREGISTRY, CreateTopics){
@@ -16,13 +16,13 @@ TEST(TOPICREGISTRY, CreateTopics){
 	for(int i = 0; i < 5; i++){
 		const auto prefix = std::to_string(i);
 		const auto res = registry.register_topic("test_topic_" + prefix);
-		ASSERT_EQ(res.value(), 1);
+		ASSERT_TRUE(res);
 	}
 	std::vector<std::string> topics_name;
 	for (int i =0; i < 5; i++){
 		const auto prefix = std::to_string(i);
 		const auto res = registry.find_topic("test_topic_" + prefix);
-		ASSERT_NE(res, nullptr);
+		ASSERT_TRUE(res);
 		topics_name.push_back("test_topic_" + prefix);
 	}
 	const auto search_res = registry.get_topics_list();
@@ -37,9 +37,9 @@ TEST(TOPICREGISTRY, CreateTopics){
 TEST(TOPICREGISTRY, DoubleName){
 	TopicRegistry registry;
 	auto res = registry.register_topic("test_topic");
-	ASSERT_EQ(res.value(), 1);
-	res = registry.register_topic("test_topic");
-	EXPECT_FALSE(res.has_value());
+	EXPECT_TRUE(res);
+	auto new_res = registry.register_topic("test_topic");
+	EXPECT_FALSE(new_res);
 }
 
 

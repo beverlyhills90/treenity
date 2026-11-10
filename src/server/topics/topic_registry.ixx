@@ -13,11 +13,11 @@ public:
 	TopicRegistry(const TopicRegistry&) = delete;
 	TopicRegistry &operator=(const TopicRegistry&)= delete;
 
-	std::optional<int> register_topic(std::string_view topic_name){
+	bool register_topic(std::string_view topic_name){
 		if (topics.contains(std::string{topic_name}))
-			return std::nullopt;
+			return false;
 		topics.try_emplace(std::string{topic_name}, std::string{topic_name});
-		return 1;
+		return true;
 	}
 
 	Topic* find_topic(std::string_view topic_name){
