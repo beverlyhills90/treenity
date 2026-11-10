@@ -9,6 +9,9 @@ export class TopicRegistry{
 private:
 	std::unordered_map<std::string, Topic> topics;
 public:
+	TopicRegistry(const TopicRegistry&) = delete;
+	TopicRegistry &operator=(const TopicRegistry&)= delete;
+
 	std::optional<int> register_topic(std::string_view topic_name){
 		if (topics.contains(std::string{topic_name}))
 			return std::nullopt;
