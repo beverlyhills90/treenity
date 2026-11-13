@@ -382,17 +382,31 @@ TEST_F(FIFO, PartialWriteErrorReportsTransferredBytes) {
 	EXPECT_EQ(written.error().bytes_written, received_bytes);
 }
 
-int main(int argc, char* argv[]) {
-	testing::InitGoogleTest(&argc, argv);
-	if (!define_sigint_behavior()) {
-		return 1;
-	}
-	return RUN_ALL_TESTS();
-}
-
 TEST_F(FIFO, SetBlockingBeforeOpenReturnsBadFileDescriptor){
     Fifo writer{{.write = true}};
     auto result = writer.set_blocking();
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), std::make_error_code(std::errc::bad_file_descriptor));
+}
+
+TEST_F(FIFO, WriteAfterReaderClosedReturnsBrokenPipe){
+    ASSERT_TRUE(ignore_sigpipe());
+    Fifo reader{{.read = true, .owner = true}};
+    Fifo writer{{.write = true}};
+    ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+    ASSERT_TRUE(reader.close_channel().has_value());
+    const auto written = writer.write_to_channel("x");
+    ASSERT_FALSE(written.has_value());
+    EXPECT_EQ(written.error().code, std::make_error_code(std::errc::broken_pipe));
+    EXPECT_EQ(written.error().bytes_written, 0u);
+}
+
+int main(int argc, char* argv[]) {
+	testing::InitGoogleTest(&argc, argv);
+	if (!define_sigint_behavior()) {
+		return 1;
+	}
+	if (!ignore_sigpipe())
+	    return 1;
+	return RUN_ALL_TESTS();
 }
