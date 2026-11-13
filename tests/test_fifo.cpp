@@ -389,3 +389,10 @@ int main(int argc, char* argv[]) {
 	}
 	return RUN_ALL_TESTS();
 }
+
+TEST_F(FIFO, SetBlockingBeforeOpenReturnsBadFileDescriptor){
+    Fifo writer{{.write = true}};
+    auto result = writer.set_blocking();
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), std::make_error_code(std::errc::bad_file_descriptor));
+}
