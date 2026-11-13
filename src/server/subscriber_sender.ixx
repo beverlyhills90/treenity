@@ -1,0 +1,52 @@
+export module subscriber_sender;
+
+import std;
+import fifo;
+import channel;
+import protocol;
+
+
+export class Sender{
+    private:
+        Fifo writer{{.write = true}};
+        std::shared_ptr<chan::Channel<std::vector<std::byte>>> ch;
+        std::jthread worker_thread;
+        auto run(){
+            for(;;){
+                auto rcv = ch->receive();
+                if(rcv.has_value()){
+                    std::string_view sv{reinterpret_cast<const char*>(rcv->data()), rcv->size()};
+                    if (auto writed=writer.write_to_channel(sv); !writed){
+                        //TODO log thread channel 
+                        ch->close();
+                        break; 
+                    }
+                }
+                else {
+                    auto shd = SHUTDOWN{}.serialize();
+                    std::string_view sv{reinterpret_cast<const char*>(shd.data()), shd.size()};
+                    writer.write_to_channel(sv);
+                    break;
+                }
+            }
+        }
+        
+        Sender() = default;
+    public:
+        Sender(const Sender&) = delete;
+        Sender& operator=(const Sender&) = delete;
+        static std::expected<std::unique_ptr<Sender>, std::error_code> create(const std::string& ipc_path){
+            std::unique_ptr<Sender> self{new Sender()};
+            self->ch = std::make_shared<chan::Channel<std::vector<std::byte>>>();
+            if (auto opened = self->writer.open_channel(ipc_path,true);!opened)
+                return std::unexpected(opened.error());
+            if(auto setup = self->writer.set_blocking();!setup)
+                return std::unexpected(setup.error());
+            self->worker_thread = std::jthread([p = self.get()]{p->run();});
+            return self;
+        }
+        ~Sender(){
+            ch->close();
+        }
+        std::shared_ptr<chan::Channel<std::vector<std::byte>>> channel() const { return ch; }
+};
