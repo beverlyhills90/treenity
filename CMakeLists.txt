@@ -64,6 +64,16 @@ target_sources(frame_core
 target_compile_options(frame_core PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(frame_core PUBLIC fifo_core)
 
+# per-subscriber sender: channel -> frame -> subscriber FIFO
+add_library(subscriber_sender_core EXCLUDE_FROM_ALL)
+target_sources(subscriber_sender_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/server/subscriber_sender.ixx
+)
+target_compile_options(subscriber_sender_core PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(subscriber_sender_core PUBLIC server_core common_core fifo_core)
+
 add_executable(server src/server/main.cpp)
 add_executable(client src/client/main.cpp)
 target_link_libraries(server PRIVATE topic_registry_core fifo_core)
@@ -117,6 +127,10 @@ add_executable(test_topic_registry EXCLUDE_FROM_ALL tests/test_topic_registry.cp
 target_compile_options(test_topic_registry PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_topic_registry PRIVATE topic_registry_core GTest::gtest_main)
 
+add_executable(test_subscriber_sender EXCLUDE_FROM_ALL tests/test_subscriber_sender.cpp)
+target_compile_options(test_subscriber_sender PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(test_subscriber_sender PRIVATE subscriber_sender_core GTest::gtest_main)
+
 
 enable_testing()
 include(GoogleTest)
@@ -126,3 +140,4 @@ gtest_discover_tests(testfifo PROPERTIES TIMEOUT 5)
 gtest_discover_tests(test_frame TEST_PREFIX "FrameParser." PROPERTIES TIMEOUT 5)
 gtest_discover_tests(test_frame_dispatcher TEST_PREFIX "FrameDispatcher." PROPERTIES TIMEOUT 5)
 gtest_discover_tests(test_topic_registry TEST_PREFIX "TopicRegistry." PROPERTIES TIMEOUT 10)
+gtest_discover_tests(test_subscriber_sender TEST_PREFIX "SubscriberSender." PROPERTIES TIMEOUT 10)
