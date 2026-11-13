@@ -141,4 +141,15 @@ public:
 		}
 		return res;
 	}
+
+	auto set_blocking() -> std::expected<void,std::error_code>{
+	    if (fd == -1)
+			return std::unexpected(std::make_error_code(std::errc::bad_file_descriptor));
+		int flags = fcntl(fd, F_GETFL);
+		if (flags == -1)
+		    return std::unexpected(std::error_code{errno, std::generic_category()});
+		flags &= ~O_NONBLOCK;
+		if (fcntl(fd, F_SETFL, flags) == -1) {return std::unexpected(std::error_code{errno, std::generic_category()});}
+		return {};
+	}
 };
