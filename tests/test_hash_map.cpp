@@ -4,26 +4,26 @@ import hash_map;
 import bucket;
 
 TEST(HashMapTest, Search){
-	HashMap hash_map{};
-	auto* res_0 = hash_map.find("");
-	EXPECT_EQ(res_0, nullptr);
+	HashMap<ClientMetadata> hash_map{};
+	auto res_0 = hash_map.find("");
+	EXPECT_FALSE(res_0.has_value());
 	ClientMetadata  metadata{};
 	hash_map.insert("a", metadata);
-	auto*  res_1= hash_map.find("");
-	EXPECT_EQ(res_1, nullptr);
+	auto  res_1= hash_map.find("");
+	EXPECT_FALSE(res_1.has_value());
 };
 
 TEST(HashMapTest, InsertClient){
-	HashMap hash_map{};
+	HashMap<ClientMetadata> hash_map{};
 	ClientMetadata  metadata{};
 	auto res = hash_map.insert("a", metadata);
 	EXPECT_TRUE(res);
-	auto *search = hash_map.find("a");
-	EXPECT_EQ(search->key, "a");
+	auto search = hash_map.find("a");
+	ASSERT_TRUE(search.has_value());
 };
 
 TEST(HashMapTest, MetadataTest){
-	HashMap hash_map{};
+	HashMap<ClientMetadata> hash_map{};
 	ClientMetadata  metadata{
 		.topic = "orders",
 		.offset = 42,
@@ -31,13 +31,13 @@ TEST(HashMapTest, MetadataTest){
 		.ipc_path = "/tmp/example.client0"
 	};
 	hash_map.insert("a", metadata);
-	auto* res = hash_map.find("a");
-	ASSERT_NE(res, nullptr);
+	auto res = hash_map.find("a");
+	ASSERT_TRUE(res.has_value());
 
-	EXPECT_EQ(res->value.topic, metadata.topic);
-	EXPECT_EQ(res->value.offset, metadata.offset);
-	EXPECT_EQ(res->value.prefix, metadata.prefix);
-	EXPECT_EQ(res->value.ipc_path, metadata.ipc_path);
+	EXPECT_EQ(res->topic, metadata.topic);
+	EXPECT_EQ(res->offset, metadata.offset);
+	EXPECT_EQ(res->prefix, metadata.prefix);
+	EXPECT_EQ(res->ipc_path, metadata.ipc_path);
 };
 
 TEST(HashMapTest, DuplicateInsertKeepsOriginalMetadata){
@@ -57,7 +57,7 @@ TEST(HashMapTest, DuplicateInsertKeepsOriginalMetadata){
 	const std::uint32_t additional_client_counts[] = {0, 16};
 	for (std::uint32_t additional_clients : additional_client_counts){
 		SCOPED_TRACE("Additional clients: " + std::to_string(additional_clients));
-		HashMap hash_map{};
+		HashMap<ClientMetadata> hash_map{};
 		ASSERT_TRUE(hash_map.insert("client0", original));
 
 		for (std::uint32_t i = 1; i <= additional_clients; ++i){
@@ -66,18 +66,17 @@ TEST(HashMapTest, DuplicateInsertKeepsOriginalMetadata){
 		}
 
 		EXPECT_FALSE(hash_map.insert("client0", replacement));
-		auto* res = hash_map.find("client0");
-		ASSERT_NE(res, nullptr);
-		EXPECT_EQ(res->key, "client0");
-		EXPECT_EQ(res->value.topic, original.topic);
-		EXPECT_EQ(res->value.offset, original.offset);
-		EXPECT_EQ(res->value.prefix, original.prefix);
-		EXPECT_EQ(res->value.ipc_path, original.ipc_path);
+		auto res = hash_map.find("client0");
+		ASSERT_TRUE(res.has_value());
+		EXPECT_EQ(res->topic, original.topic);
+		EXPECT_EQ(res->offset, original.offset);
+		EXPECT_EQ(res->prefix, original.prefix);
+		EXPECT_EQ(res->ipc_path, original.ipc_path);
 	}
 }
 
 TEST(HashMapTest, MultipleClientsKeepTheirMetadata){
-	HashMap hash_map{};
+	HashMap<ClientMetadata> hash_map{};
 	struct TestClient {
 		const char* id;
 		ClientMetadata metadata;
@@ -118,18 +117,17 @@ TEST(HashMapTest, MultipleClientsKeepTheirMetadata){
 
 	for (const auto& client : clients){
 		SCOPED_TRACE(client.id);
-		auto* res = hash_map.find(client.id);
-		ASSERT_NE(res, nullptr);
-		EXPECT_EQ(res->key, client.id);
-		EXPECT_EQ(res->value.topic, client.metadata.topic);
-		EXPECT_EQ(res->value.offset, client.metadata.offset);
-		EXPECT_EQ(res->value.prefix, client.metadata.prefix);
-		EXPECT_EQ(res->value.ipc_path, client.metadata.ipc_path);
+		auto res = hash_map.find(client.id);
+		ASSERT_TRUE(res.has_value());
+		EXPECT_EQ(res->topic, client.metadata.topic);
+		EXPECT_EQ(res->offset, client.metadata.offset);
+		EXPECT_EQ(res->prefix, client.metadata.prefix);
+		EXPECT_EQ(res->ipc_path, client.metadata.ipc_path);
 	}
 };
 
 TEST(BucketTest, ExpandBucketTest){
-	Bucket bucket{};
+	Bucket<ClientMetadata> bucket{};
 	struct TestClient {
 		std::string id;
 		ClientMetadata metadata;
@@ -172,7 +170,7 @@ TEST(BucketTest, ExpandBucketTest){
 }
 
 TEST(BucketTest, ExpandMapTest){
-	HashMap map{};
+	HashMap<ClientMetadata> map{};
 	struct TestClient {
 		std::string id;
 		ClientMetadata metadata;
@@ -198,13 +196,12 @@ TEST(BucketTest, ExpandMapTest){
 		for (std::uint32_t i = 0; i <= inserted; i++){
 			const auto& client = clients[i];
 			SCOPED_TRACE("Checking " + client.id);
-			auto *res = map.find(client.id);
-			ASSERT_NE(res, nullptr);
-			EXPECT_EQ(res->key, client.id);
-			EXPECT_EQ(res->value.topic, client.metadata.topic);
-			EXPECT_EQ(res->value.offset, client.metadata.offset);
-			EXPECT_EQ(res->value.prefix, client.metadata.prefix);
-			EXPECT_EQ(res->value.ipc_path, client.metadata.ipc_path);
+			auto res = map.find(client.id);
+			ASSERT_TRUE(res.has_value());
+			EXPECT_EQ(res->topic, client.metadata.topic);
+			EXPECT_EQ(res->offset, client.metadata.offset);
+			EXPECT_EQ(res->prefix, client.metadata.prefix);
+			EXPECT_EQ(res->ipc_path, client.metadata.ipc_path);
 		}
 
 	}
@@ -212,7 +209,7 @@ TEST(BucketTest, ExpandMapTest){
 }
 
 TEST(BucketTest, FindNonExistentEntryReturnsNullptr){
-	Bucket bucket{};
+	Bucket<ClientMetadata> bucket{};
 	ClientMetadata metadata{};
 	struct TestClient{
 		std::string id;
@@ -244,7 +241,7 @@ TEST(BucketTest, FindNonExistentEntryReturnsNullptr){
 }
 
 TEST(HashMap, CollisionCheck){
-	HashMap hash_map{};
+	HashMap<ClientMetadata> hash_map{};
 	constexpr std::uint32_t clients_num = 5;
 	std::vector<std::string> client_names = {"a", "q", "A", "Q", "1"};
 	struct TestClient {
@@ -268,13 +265,12 @@ TEST(HashMap, CollisionCheck){
 	}
 	for (std::uint32_t i = 0; i < clients_num; i++){
 		auto &client = clients[i];
-		auto *res = hash_map.find(client.id);
-		ASSERT_NE(res, nullptr);
-		EXPECT_EQ(res->key, client.id);
-		EXPECT_EQ(res->value.topic, client.metadata.topic);
-		EXPECT_EQ(res->value.offset, client.metadata.offset);
-		EXPECT_EQ(res->value.prefix, client.metadata.prefix);
-		EXPECT_EQ(res->value.ipc_path, client.metadata.ipc_path);
+		auto res = hash_map.find(client.id);
+		ASSERT_TRUE(res.has_value());
+		EXPECT_EQ(res->topic, client.metadata.topic);
+		EXPECT_EQ(res->offset, client.metadata.offset);
+		EXPECT_EQ(res->prefix, client.metadata.prefix);
+		EXPECT_EQ(res->ipc_path, client.metadata.ipc_path);
 	}
 }
 
@@ -287,7 +283,7 @@ TEST(HashMap, UpdateEntry){
 		.ipc_path = "/tmp/example.client0"
 	};
 	for (auto &nums : client_nums){
-		HashMap hash_map{};
+		HashMap<ClientMetadata> hash_map{};
 		for (std::uint32_t i = 0; i < nums; i++){
 			auto prefix = std::to_string(i);
 			hash_map.insert("client" + prefix, test_metadata);
@@ -300,15 +296,77 @@ TEST(HashMap, UpdateEntry){
 				.prefix = "order.",
 				.ipc_path = "/tmp/example.client0"
 			};
-			auto *res = hash_map.find("client"+ prefix);
-			ASSERT_NE(res, nullptr);
-			res->value = new_metadata;
+			auto res = hash_map.find("client"+ prefix);
+			ASSERT_TRUE(res.has_value());
+			ASSERT_TRUE(hash_map.update("client"+ prefix, new_metadata));
 			res = hash_map.find("client"+ prefix);
-			ASSERT_NE(res, nullptr);
-			EXPECT_EQ(res->value.topic, new_metadata.topic);
-			EXPECT_EQ(res->value.offset, new_metadata.offset);
-			EXPECT_EQ(res->value.prefix, new_metadata.prefix);
-			EXPECT_EQ(res->value.ipc_path, new_metadata.ipc_path);
+			ASSERT_TRUE(res.has_value());
+			EXPECT_EQ(res->topic, new_metadata.topic);
+			EXPECT_EQ(res->offset, new_metadata.offset);
+			EXPECT_EQ(res->prefix, new_metadata.prefix);
+			EXPECT_EQ(res->ipc_path, new_metadata.ipc_path);
 		}
+	}
+}
+
+
+TEST(HashMap, UpdateNonExist){
+	HashMap<ClientMetadata> hash_map{};
+	ClientMetadata test_metadata = {
+		.topic = "orders",
+		.offset = 42,
+		.prefix = "order.",
+		.ipc_path = "/tmp/example.client0"
+	};
+	ASSERT_FALSE(hash_map.update("client",test_metadata ));
+	ASSERT_FALSE(hash_map.find("client").has_value());
+}
+
+
+TEST(HashMapTest, ConcurrentFindDuringInsert){
+	constexpr int reader_count = 4;
+	constexpr int reads_per_reader = 10000;
+	constexpr std::uint32_t inserted_count = 1000;
+
+	HashMap<ClientMetadata> hash_map{};
+	const ClientMetadata stable{
+		.topic = "orders",
+		.offset = 7,
+		.prefix = "order.",
+		.ipc_path = "/tmp/example.stable"
+	};
+	ASSERT_TRUE(hash_map.insert("stable", stable));
+
+	std::atomic<int> failed_reads{0};
+	{
+		std::vector<std::jthread> readers;
+		for (int r = 0; r < reader_count; r++){
+			readers.emplace_back([&]{
+				for (int i = 0; i < reads_per_reader; i++){
+					const auto res = hash_map.find("stable");
+					if (!res.has_value() || res->offset != stable.offset)
+						failed_reads++;
+				}
+			});
+		}
+
+		std::jthread writer([&]{
+			for (std::uint32_t i = 0; i < inserted_count; i++){
+				hash_map.insert("client" + std::to_string(i), ClientMetadata{
+					.topic = "orders",
+					.offset = i,
+					.prefix = "",
+					.ipc_path = ""
+				});
+			}
+		});
+	}
+
+	EXPECT_EQ(failed_reads.load(), 0);
+	EXPECT_EQ(hash_map.get_size(), inserted_count + 1);
+	for (std::uint32_t i = 0; i < inserted_count; i++){
+		const auto res = hash_map.find("client" + std::to_string(i));
+		ASSERT_TRUE(res.has_value()) << "client" << i;
+		EXPECT_EQ(res->offset, i);
 	}
 }

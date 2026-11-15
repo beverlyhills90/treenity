@@ -39,10 +39,6 @@ validation: build/build.ninja
 
 .PHONY: validation
 
-hashmap: build/build.ninja
-	cmake --build build --target hashmap
-	mv build/hashmap .
-
 build/build.ninja: CMakeLists.txt Makefile
 	cmake -S . -B build -G Ninja \
 	    -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
@@ -53,7 +49,7 @@ clean:
 	rm -rf build build-tsan
 
 fclean: clean
-	rm -f server client hashmap
+	rm -f server client
 
 re:
 	$(MAKE) fclean
@@ -97,4 +93,4 @@ tsan: build-tsan/build.ninja
 mac: all
 re-mac: re
 
-.PHONY: all mac hashmap clean fclean re re-mac test test-hashmap test-fifo test-frame-parser test-frame-dispatcher test-topic-registry tsan
+.PHONY: all mac clean fclean re re-mac test test-hashmap test-fifo test-frame-parser test-frame-dispatcher test-topic-registry tsan

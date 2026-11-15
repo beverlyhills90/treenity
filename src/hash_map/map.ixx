@@ -4,13 +4,14 @@ import std;
 import bucket;
 
 
-export class HashMap{
+export template <typename V> class HashMap{
 private:
 	std::uint32_t capacity;
 	std::uint32_t size;
-	std::unique_ptr<Bucket[]> buckets;
+	std::unique_ptr<Bucket<V>[]> buckets;
+	mutable std::shared_mutex mx;
 
-	std::uint64_t fnv1a64(std::string_view text){
+	std::uint64_t fnv1a64(std::string_view text) const{
 		std::uint64_t h = 14695981039346656037ull;
 		for (char character : text) {
 			auto byte = static_cast<unsigned char>(character);
@@ -46,24 +47,32 @@ private:
 	}
 
 	void expand_map(){
-		auto new_buckets = std::make_unique<Bucket[]>(capacity * 2);
+		auto new_buckets = std::make_unique<Bucket<V>[]>(capacity * 2);
 		re_index_buckets(new_buckets);
 		capacity *= 2;
 		buckets = std::move(new_buckets);
 	}
 
 public:
+
 	HashMap()
 		:capacity(16),
 		size(0),
-		buckets(std::make_unique<Bucket[]>(capacity))
+		buckets(std::make_unique<Bucket<V>[]>(capacity))
 		{
 		}
+	HashMap(const HashMap&) = delete;
+	HashMap &operator=(const HashMap&)= delete;
+	HashMap(const HashMap&&) = delete;
+	HashMap &operator=(const HashMap&&)= delete;
 
-	bool insert(const std::string& member, const ClientMetadata& metadata){
+
+	
+	bool insert(const std::string& member, const V& data){
+	    std::unique_lock lock(mx);
 		std::uint64_t index = fnv1a64(member);
 		index %= capacity;
-		if (buckets[index].insert_entry(member, metadata)){
+		if (buckets[index].insert_entry(member, data)){
 			size++;
 			if (size == capacity){
 				expand_map();
@@ -74,17 +83,32 @@ public:
 
 	}
 
-	Entry* find(const std::string& member){
+	std::optional<V> find(const std::string& member) const{
+	    std::shared_lock lock(mx);
 		std::uint64_t index = fnv1a64(member);
 		index %= capacity;
-		return buckets[index].find_entry(member);
+		if (auto data = buckets[index].find_entry(member);!data){
+		    return std::nullopt;
+		}
+		else {
+		    return data->value;
+		}
 	}
 
-	const std::uint32_t& get_size(){
+	std::uint32_t get_size() const{
+	    std::shared_lock lock(mx);
 		return size;
 	}
 
-
-
-
+	bool update(const std::string& key, const V& data){
+	    std::unique_lock lock(mx);
+    	std::uint64_t index = fnv1a64(key);
+    	index %= capacity;
+    	auto entry = buckets[index].find_entry(key);
+        if (!entry){
+        	    return false;
+        }
+        entry->value = data;
+        return true;
+	}
 };
