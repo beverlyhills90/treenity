@@ -4,7 +4,7 @@ import hash_map;
 import bucket;
 
 TEST(HashMapTest, Search){
-	HashMap hash_map{};
+	HashMap<ClientMetadata> hash_map{};
 	auto* res_0 = hash_map.find("");
 	EXPECT_EQ(res_0, nullptr);
 	ClientMetadata  metadata{};
@@ -14,7 +14,7 @@ TEST(HashMapTest, Search){
 };
 
 TEST(HashMapTest, InsertClient){
-	HashMap hash_map{};
+	HashMap<ClientMetadata> hash_map{};
 	ClientMetadata  metadata{};
 	auto res = hash_map.insert("a", metadata);
 	EXPECT_TRUE(res);
@@ -23,7 +23,7 @@ TEST(HashMapTest, InsertClient){
 };
 
 TEST(HashMapTest, MetadataTest){
-	HashMap hash_map{};
+	HashMap<ClientMetadata> hash_map{};
 	ClientMetadata  metadata{
 		.topic = "orders",
 		.offset = 42,
@@ -57,7 +57,7 @@ TEST(HashMapTest, DuplicateInsertKeepsOriginalMetadata){
 	const std::uint32_t additional_client_counts[] = {0, 16};
 	for (std::uint32_t additional_clients : additional_client_counts){
 		SCOPED_TRACE("Additional clients: " + std::to_string(additional_clients));
-		HashMap hash_map{};
+		HashMap<ClientMetadata> hash_map{};
 		ASSERT_TRUE(hash_map.insert("client0", original));
 
 		for (std::uint32_t i = 1; i <= additional_clients; ++i){
@@ -77,7 +77,7 @@ TEST(HashMapTest, DuplicateInsertKeepsOriginalMetadata){
 }
 
 TEST(HashMapTest, MultipleClientsKeepTheirMetadata){
-	HashMap hash_map{};
+	HashMap<ClientMetadata> hash_map{};
 	struct TestClient {
 		const char* id;
 		ClientMetadata metadata;
@@ -129,7 +129,7 @@ TEST(HashMapTest, MultipleClientsKeepTheirMetadata){
 };
 
 TEST(BucketTest, ExpandBucketTest){
-	Bucket bucket{};
+	Bucket<ClientMetadata> bucket{};
 	struct TestClient {
 		std::string id;
 		ClientMetadata metadata;
@@ -172,7 +172,7 @@ TEST(BucketTest, ExpandBucketTest){
 }
 
 TEST(BucketTest, ExpandMapTest){
-	HashMap map{};
+	HashMap<ClientMetadata> map{};
 	struct TestClient {
 		std::string id;
 		ClientMetadata metadata;
@@ -212,7 +212,7 @@ TEST(BucketTest, ExpandMapTest){
 }
 
 TEST(BucketTest, FindNonExistentEntryReturnsNullptr){
-	Bucket bucket{};
+	Bucket<ClientMetadata> bucket{};
 	ClientMetadata metadata{};
 	struct TestClient{
 		std::string id;
@@ -244,7 +244,7 @@ TEST(BucketTest, FindNonExistentEntryReturnsNullptr){
 }
 
 TEST(HashMap, CollisionCheck){
-	HashMap hash_map{};
+	HashMap<ClientMetadata> hash_map{};
 	constexpr std::uint32_t clients_num = 5;
 	std::vector<std::string> client_names = {"a", "q", "A", "Q", "1"};
 	struct TestClient {
@@ -287,7 +287,7 @@ TEST(HashMap, UpdateEntry){
 		.ipc_path = "/tmp/example.client0"
 	};
 	for (auto &nums : client_nums){
-		HashMap hash_map{};
+		HashMap<ClientMetadata> hash_map{};
 		for (std::uint32_t i = 0; i < nums; i++){
 			auto prefix = std::to_string(i);
 			hash_map.insert("client" + prefix, test_metadata);

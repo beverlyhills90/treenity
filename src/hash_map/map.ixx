@@ -4,11 +4,11 @@ import std;
 import bucket;
 
 
-export class HashMap{
+export template <typename V> class HashMap{
 private:
 	std::uint32_t capacity;
 	std::uint32_t size;
-	std::unique_ptr<Bucket[]> buckets;
+	std::unique_ptr<Bucket<V>[]> buckets;
 
 	std::uint64_t fnv1a64(std::string_view text){
 		std::uint64_t h = 14695981039346656037ull;
@@ -46,7 +46,7 @@ private:
 	}
 
 	void expand_map(){
-		auto new_buckets = std::make_unique<Bucket[]>(capacity * 2);
+		auto new_buckets = std::make_unique<Bucket<V>[]>(capacity * 2);
 		re_index_buckets(new_buckets);
 		capacity *= 2;
 		buckets = std::move(new_buckets);
@@ -56,14 +56,14 @@ public:
 	HashMap()
 		:capacity(16),
 		size(0),
-		buckets(std::make_unique<Bucket[]>(capacity))
+		buckets(std::make_unique<Bucket<V>[]>(capacity))
 		{
 		}
 
-	bool insert(const std::string& member, const ClientMetadata& metadata){
+	bool insert(const std::string& member, const V& data){
 		std::uint64_t index = fnv1a64(member);
 		index %= capacity;
-		if (buckets[index].insert_entry(member, metadata)){
+		if (buckets[index].insert_entry(member, data)){
 			size++;
 			if (size == capacity){
 				expand_map();
@@ -74,7 +74,7 @@ public:
 
 	}
 
-	Entry* find(const std::string& member){
+	Entry<V>* find(const std::string& member){
 		std::uint64_t index = fnv1a64(member);
 		index %= capacity;
 		return buckets[index].find_entry(member);
