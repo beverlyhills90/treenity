@@ -321,3 +321,52 @@ TEST(HashMap, UpdateNonExist){
 	ASSERT_FALSE(hash_map.update("client",test_metadata ));
 	ASSERT_FALSE(hash_map.find("client").has_value());
 }
+
+
+TEST(HashMapTest, ConcurrentFindDuringInsert){
+	constexpr int reader_count = 4;
+	constexpr int reads_per_reader = 10000;
+	constexpr std::uint32_t inserted_count = 1000;
+
+	HashMap<ClientMetadata> hash_map{};
+	const ClientMetadata stable{
+		.topic = "orders",
+		.offset = 7,
+		.prefix = "order.",
+		.ipc_path = "/tmp/example.stable"
+	};
+	ASSERT_TRUE(hash_map.insert("stable", stable));
+
+	std::atomic<int> failed_reads{0};
+	{
+		std::vector<std::jthread> readers;
+		for (int r = 0; r < reader_count; r++){
+			readers.emplace_back([&]{
+				for (int i = 0; i < reads_per_reader; i++){
+					const auto res = hash_map.find("stable");
+					if (!res.has_value() || res->offset != stable.offset)
+						failed_reads++;
+				}
+			});
+		}
+
+		std::jthread writer([&]{
+			for (std::uint32_t i = 0; i < inserted_count; i++){
+				hash_map.insert("client" + std::to_string(i), ClientMetadata{
+					.topic = "orders",
+					.offset = i,
+					.prefix = "",
+					.ipc_path = ""
+				});
+			}
+		});
+	}
+
+	EXPECT_EQ(failed_reads.load(), 0);
+	EXPECT_EQ(hash_map.get_size(), inserted_count + 1);
+	for (std::uint32_t i = 0; i < inserted_count; i++){
+		const auto res = hash_map.find("client" + std::to_string(i));
+		ASSERT_TRUE(res.has_value()) << "client" << i;
+		EXPECT_EQ(res->offset, i);
+	}
+}
