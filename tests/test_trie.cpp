@@ -12,19 +12,19 @@ TEST(TrieTest,InsertSmth){
 TEST(TrieTest,ExactMatch){
     auto t = Trie{};
     t.insert("user","client0");
-    EXPECT_EQ(t.get("user"), std::vector<std::string_view>{"client0"});
+    EXPECT_EQ(t.get("user"), std::vector<std::string>{"client0"});
 }
 
 TEST(TrieTest,UnMatch){
     auto t = Trie{};
     t.insert("auto","client0");
-    EXPECT_EQ(t.get("user"), std::vector<std::string_view>{});   
+    EXPECT_EQ(t.get("user"), std::vector<std::string>{});   
 }
 
 TEST(TrieTest,Shorter_Key){
     auto t = Trie{};
     t.insert("user","client0");
-    EXPECT_EQ(t.get("us"), std::vector<std::string_view>{});
+    EXPECT_EQ(t.get("us"), std::vector<std::string>{});
 }
 
 TEST(TrieTest,NestedKeys){
@@ -32,7 +32,7 @@ TEST(TrieTest,NestedKeys){
     t.insert("user","client0");
     t.insert("us","client1");
     t.insert("user.up","client2");
-    auto result = std::vector<std::string_view>{"client1", "client0", "client2"};
+    auto result = std::vector<std::string>{"client1", "client0", "client2"};
     EXPECT_EQ(t.get("user.update"), result);
 }
 
@@ -40,7 +40,7 @@ TEST(TrieTest,UniversalSub){
     auto t = Trie{};
     t.insert("","client0");
     t.insert("","client1");
-    auto result = std::vector<std::string_view>{"client0", "client1"};
+    auto result = std::vector<std::string>{"client0", "client1"};
     EXPECT_EQ(t.get("user.update"), result);
     EXPECT_EQ(t.get("auto"), result);
     EXPECT_EQ(t.get("all"), result);
@@ -54,20 +54,20 @@ TEST(TrieTest,NestedKeyAndUniversalSub){
     t.insert("us","client1");
     t.insert("user.up","client2");
     t.insert("","client3");
-    auto result = std::vector<std::string_view>{"client3","client1", "client0", "client2"};
+    auto result = std::vector<std::string>{"client3","client1", "client0", "client2"};
     EXPECT_EQ(t.get("user.update"), result);
 }
 
 TEST(TrieTest,EmptyTrie){
     auto t = Trie{};
-    EXPECT_EQ(t.get("user"), std::vector<std::string_view>{});
+    EXPECT_EQ(t.get("user"), std::vector<std::string>{});
 }
 
 
 TEST(TrieTest,AllMsg){
     auto t = Trie{};
     t.insert("","client0");
-    auto result = std::vector<std::string_view>{"client0"};
+    auto result = std::vector<std::string>{"client0"};
     EXPECT_EQ(t.get("user.update"), result);
     EXPECT_EQ(t.get("auto"), result);
     EXPECT_EQ(t.get("u"), result);
@@ -81,7 +81,7 @@ TEST(TrieTest,RmOneClient){
     t.insert("user","client0");
     t.insert("user","client1");
     t.remove("user","client1");
-    auto result = std::vector<std::string_view>{"client0"};
+    auto result = std::vector<std::string>{"client0"};
     EXPECT_EQ(t.get("user"), result);
 }
 
@@ -90,7 +90,7 @@ TEST(TrieTest,RmParentPrefix){
     t.insert("user","client0");
     t.insert("user.update","client1");
     t.remove("user","client0");
-    auto result = std::vector<std::string_view>{"client1"};
+    auto result = std::vector<std::string>{"client1"};
     EXPECT_EQ(t.get("user.update"), result);
 }
 
@@ -107,7 +107,7 @@ TEST(TrieTest,RmAll){
 
 TEST(TrieTest,RmNoneExistPrefix){
     auto t = Trie{};
-    auto result = std::vector<std::string_view>{"client0","client1"};
+    auto result = std::vector<std::string>{"client0","client1"};
     t.insert("user","client0");
     t.insert("user.update","client1");
     t.remove("auto","client0");
@@ -123,8 +123,8 @@ TEST(TrieTest,RmNoneExistPrefix){
 }
 
 
-auto all_prefix(const std::vector<std::pair<std::string,std::string>>& pair_vec,std::string_view key) -> std::vector<std::string_view>{
-    auto res = std::vector<std::string_view>{};
+auto all_prefix(const std::vector<std::pair<std::string,std::string>>& pair_vec,std::string_view key) -> std::vector<std::string>{
+    auto res = std::vector<std::string>{};
     
     for (const auto& p : pair_vec ){
         if(key.starts_with(p.first)){
@@ -194,4 +194,21 @@ TEST(TrieTest,BigRandomTest){
         t.remove(tmp_pair.first, tmp_pair.second);    
     }
     EXPECT_TRUE(t.empty());
+}
+
+TEST(TrieTest,RmNonExist){
+    auto t = Trie{};
+    EXPECT_FALSE(t.remove("123", "subscriber"));
+    t.insert("user","client0");
+    EXPECT_FALSE(t.remove("user", "client1"));
+    EXPECT_TRUE(t.remove("user", "client0"));
+    t.insert("user","client1");
+    EXPECT_TRUE(t.remove("user","client1"));
+}
+
+TEST(TrieTest,DoubleInsert){
+    auto t = Trie{};
+    EXPECT_TRUE(t.insert("user","client0"));
+    EXPECT_FALSE(t.insert("user","client0"));
+    EXPECT_EQ(t.get("user").size(),1);
 }

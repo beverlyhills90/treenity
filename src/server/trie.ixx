@@ -29,7 +29,7 @@ export class Trie{
             root = std::make_unique<Node>('\0',std::nullptr_t());
         }
         
-        auto insert(std::string_view prefix,std::string_view subscriber) -> void{
+        auto insert(std::string_view prefix,std::string_view subscriber) -> bool{
             auto node = root.get();
             for (char c : prefix){
                 if (auto cont = contains_char(node, c); cont){
@@ -40,11 +40,14 @@ export class Trie{
                     node = new_node.get();
                 }
             }
+            if (std::ranges::contains(node->subs, subscriber))
+                return false;
             node->subs.push_back(std::string{subscriber});
+            return true;
         }
         
-        auto get(std::string_view key) -> std::vector<std::string_view>{
-            auto subscribers = std::vector<std::string_view>{};
+        auto get(std::string_view key) -> std::vector<std::string>{
+            auto subscribers = std::vector<std::string>{};
             auto node = root.get();
             for (char c : key){
                 subscribers.insert(subscribers.end(), node->subs.begin(), node->subs.end());
@@ -59,18 +62,17 @@ export class Trie{
             return subscribers;
         }
         
-        auto remove(std::string_view prefix,std::string_view subscriber) -> void{
+        auto remove(std::string_view prefix,std::string_view subscriber) -> bool{
             auto node = root.get();
             for (char c : prefix){
                 if (auto cont = contains_char(node, c); cont)
                     node = cont;
                 else
-                    return;
+                    return false;
             }
-            std::erase_if(node->subs,[subscriber](const auto& sub){
+            auto removed = std::erase_if(node->subs,[subscriber](const auto& sub){
                 return sub == subscriber;
-            });
-            
+            });           
             while (node->parent_ptr && node->children.empty() && node->subs.empty()) {
                 auto tmp_parent = node->parent_ptr;
                 std::erase_if(tmp_parent->children,[node](const auto& child_ptr){
@@ -78,6 +80,7 @@ export class Trie{
                 });
                 node = tmp_parent;
             }
+            return removed > 0;
         }
         
         auto empty() -> bool{
