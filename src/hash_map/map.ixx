@@ -9,8 +9,9 @@ private:
 	std::uint32_t capacity;
 	std::uint32_t size;
 	std::unique_ptr<Bucket<V>[]> buckets;
+	mutable std::shared_mutex mx;
 
-	std::uint64_t fnv1a64(std::string_view text){
+	std::uint64_t fnv1a64(std::string_view text) const{
 		std::uint64_t h = 14695981039346656037ull;
 		for (char character : text) {
 			auto byte = static_cast<unsigned char>(character);
@@ -53,14 +54,22 @@ private:
 	}
 
 public:
+
 	HashMap()
 		:capacity(16),
 		size(0),
 		buckets(std::make_unique<Bucket<V>[]>(capacity))
 		{
 		}
+	HashMap(const HashMap&) = delete;
+	HashMap &operator=(const HashMap&)= delete;
+	HashMap(const HashMap&&) = delete;
+	HashMap &operator=(const HashMap&&)= delete;
 
+
+	
 	bool insert(const std::string& member, const V& data){
+	    std::unique_lock lock(mx);
 		std::uint64_t index = fnv1a64(member);
 		index %= capacity;
 		if (buckets[index].insert_entry(member, data)){
@@ -74,7 +83,8 @@ public:
 
 	}
 
-	std::optional<V> find(const std::string& member){
+	std::optional<V> find(const std::string& member) const{
+	    std::shared_lock lock(mx);
 		std::uint64_t index = fnv1a64(member);
 		index %= capacity;
 		if (auto data = buckets[index].find_entry(member);!data){
@@ -85,11 +95,13 @@ public:
 		}
 	}
 
-	std::uint32_t get_size(){
+	std::uint32_t get_size() const{
+	    std::shared_lock lock(mx);
 		return size;
 	}
 
 	bool update(const std::string& key, const V& data){
+	    std::unique_lock lock(mx);
     	std::uint64_t index = fnv1a64(key);
     	index %= capacity;
     	auto entry = buckets[index].find_entry(key);
@@ -99,7 +111,4 @@ public:
         entry->value = data;
         return true;
 	}
-
-
-
 };
