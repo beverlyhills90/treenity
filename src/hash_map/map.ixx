@@ -74,16 +74,31 @@ public:
 
 	}
 
-	Entry<V>* find(const std::string& member){
+	std::optional<V> find(const std::string& member){
 		std::uint64_t index = fnv1a64(member);
 		index %= capacity;
-		return buckets[index].find_entry(member);
+		if (auto data = buckets[index].find_entry(member);!data){
+		    return std::nullopt;
+		}
+		else {
+		    return data->value;
+		}
 	}
 
-	const std::uint32_t& get_size(){
+	std::uint32_t get_size(){
 		return size;
 	}
 
+	bool update(const std::string& key, const V& data){
+    	std::uint64_t index = fnv1a64(key);
+    	index %= capacity;
+    	auto entry = buckets[index].find_entry(key);
+        if (!entry){
+        	    return false;
+        }
+        entry->value = data;
+        return true;
+	}
 
 
 
