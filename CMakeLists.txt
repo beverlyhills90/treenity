@@ -90,10 +90,6 @@ target_sources(hashmap_core
 )
 target_compile_options(hashmap_core PRIVATE -Wall -Wextra -Wconversion)
 
-add_executable(hashmap EXCLUDE_FROM_ALL src/hash_map/main.cpp)
-target_link_libraries(hashmap PRIVATE hashmap_core)
-target_compile_options(hashmap PRIVATE -Wall -Wextra -Wconversion)
-
 include(FetchContent)
 FetchContent_Declare(googletest
     URL https://github.com/google/googletest/archive/refs/tags/v1.17.0.tar.gz
