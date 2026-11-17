@@ -5,6 +5,7 @@ import std;
 import topic;
 import protocol;
 import validation;
+import hash_map;
 
 export class TopicRegistry{
 private:
@@ -14,12 +15,12 @@ public:
 	TopicRegistry(const TopicRegistry&) = delete;
 	TopicRegistry &operator=(const TopicRegistry&)= delete;
 
-	std::uint8_t register_topic(std::string_view topic_name){
+	std::uint8_t register_topic(std::string_view topic_name,HashMap<SubscriberCard>& subs){
 		if (!validate_topic_name(std::string{topic_name}))
 			return 1;
 		if (topics.contains(std::string{topic_name}))
 			return 2;
-		topics.try_emplace(std::string{topic_name}, std::string{topic_name});
+		topics.try_emplace(std::string{topic_name}, std::string{topic_name}, subs);
 		return 0;
 	}
 

@@ -5,6 +5,16 @@ export import :commands;
 import trie;
 import msgs;
 import channel;
+import hash_map;
+import protocol;
+
+export struct SubscriberCard {
+	std::string topic;
+	std::uint32_t offset = 0;
+	std::string prefix;
+	std::string ipc_path;
+	std::shared_ptr<chan::Channel<std::vector<std::byte>>> channel;
+};
 
 export class Topic {
     private:
@@ -12,7 +22,9 @@ export class Topic {
         std::string name;
         std::shared_ptr<msg::Journal> msg_journal_shared;
         chan::Channel<TopicCommand> com_ch;
+        HashMap<SubscriberCard>& subscribers;
         std::jthread worker_thread;
+        
         auto run(){
             while (true) {
                 auto comm = com_ch.receive();
@@ -22,16 +34,31 @@ export class Topic {
                 if (auto *c = std::get_if<Produce>(&(*comm))){
                     auto offset = msg_journal_shared->add(c->key,c->value);
                     if(!offset){
+                        //TODO logger
                         std::println(std::cerr, "Topic {}: is full, all messages would be rejected",name);
+                        continue;
                     }
                     auto subs = trie.get(c->key);
-                    
-                    //TODO send to subs
-                }                
+                    auto msg = MSG{
+                        .offset=*offset,
+                        .key=c->key,
+                        .value=c->value}.serialize();
+                    for (const auto& s : subs){
+                        if(auto subscriber = subscribers.find(s);subscriber){
+                            if (subscriber->channel){
+                                if(!subscriber->channel->send(msg))
+                                    trie.remove(subscriber->prefix, s);
+                            }
+                        }
+                    }
+                }
+                else if (auto *c = std::get_if<Subscribe>(&(*comm))) {
+                    trie.insert(c->prefix,c->client_id);
+                }
             }
         }
     public:
-        Topic(std::string_view topic_name): name(topic_name),com_ch(){
+        Topic(std::string_view topic_name,HashMap<SubscriberCard>& subs_data): name(topic_name),com_ch(), subscribers(subs_data){
             msg_journal_shared = std::make_shared<msg::Journal>();
             worker_thread = std::jthread([this](){
                 run();
