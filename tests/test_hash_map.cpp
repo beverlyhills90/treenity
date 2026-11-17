@@ -1,7 +1,16 @@
+#if !defined(__clang__)
+// GCC requires standard-library headers to precede module imports.
 #include <gtest/gtest.h>
+#endif
+
 import std;
 import hash_map;
 import bucket;
+
+#if defined(__clang__)
+// Import modules before GoogleTest to avoid Clang's std::jthread linker bug (LLVM #172241).
+#include <gtest/gtest.h>
+#endif
 
 TEST(HashMapTest, Search){
 	HashMap<ClientMetadata> hash_map{};
