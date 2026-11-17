@@ -48,6 +48,16 @@ target_sources(topic_registry_core
 target_compile_options(topic_registry_core PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(topic_registry_core PUBLIC server_core common_core validation_core)
 
+# logging thread: callers push records into a channel, one thread writes them out
+add_library(logger_core)
+target_sources(logger_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/logger/logger.ixx
+)
+target_compile_options(logger_core PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(logger_core PUBLIC server_core)
+
 add_library(fifo_core EXCLUDE_FROM_ALL)
 target_sources(fifo_core
     PUBLIC
@@ -129,6 +139,10 @@ add_executable(test_delivery EXCLUDE_FROM_ALL tests/test_delivery.cpp)
 target_compile_options(test_delivery PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_delivery PRIVATE server_core GTest::gtest_main)
 
+add_executable(test_logger EXCLUDE_FROM_ALL tests/test_logger.cpp)
+target_compile_options(test_logger PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(test_logger PRIVATE logger_core GTest::gtest_main)
+
 add_executable(test_subscriber_sender EXCLUDE_FROM_ALL tests/test_subscriber_sender.cpp)
 target_compile_options(test_subscriber_sender PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_subscriber_sender PRIVATE subscriber_sender_core GTest::gtest_main)
@@ -144,3 +158,4 @@ gtest_discover_tests(test_frame_dispatcher TEST_PREFIX "FrameDispatcher." PROPER
 gtest_discover_tests(test_topic_registry TEST_PREFIX "TopicRegistry." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_subscriber_sender TEST_PREFIX "SubscriberSender." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_delivery TEST_PREFIX "Delivery." PROPERTIES TIMEOUT 10)
+gtest_discover_tests(test_logger TEST_PREFIX "Logger." PROPERTIES TIMEOUT 10)
