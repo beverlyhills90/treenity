@@ -1,7 +1,9 @@
-#include <gtest/gtest.h>
 import std;
 import hash_map;
 import bucket;
+
+// Import modules before GoogleTest to avoid Clang's std::jthread linker bug (LLVM #172241).
+#include <gtest/gtest.h>
 
 TEST(HashMapTest, Search){
 	HashMap<ClientMetadata> hash_map{};
