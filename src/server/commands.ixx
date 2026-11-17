@@ -9,7 +9,10 @@ export struct Produce{
 
 export struct Commit{};
 export struct Disconnect{};
-export struct Subscribe{};
+export struct Subscribe{
+    std::string client_id; 
+    std::string prefix; 
+};
 
-export using TopicCommand = std::variant<Produce>;
+export using TopicCommand = std::variant<Produce,Subscribe>;
 

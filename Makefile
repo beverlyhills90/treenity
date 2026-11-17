@@ -56,7 +56,7 @@ re:
 	$(MAKE) all
 
 test: build/build.ninja
-	cmake --build build --target testserv testhashmap testfifo test_frame test_frame_dispatcher test_topic_registry test_subscriber_sender
+	cmake --build build --target testserv testhashmap testfifo test_frame test_frame_dispatcher test_topic_registry test_subscriber_sender test_delivery
 	ctest --test-dir build --output-on-failure --no-tests=error
 
 test-hashmap: build/build.ninja
@@ -86,7 +86,7 @@ build-tsan/build.ninja: CMakeLists.txt Makefile
 	    $(COMPILER_FLAGS)
 
 tsan: build-tsan/build.ninja
-	cmake --build build-tsan --target testserv testhashmap testfifo test_frame test_frame_dispatcher test_topic_registry test_subscriber_sender
+	cmake --build build-tsan --target testserv testhashmap testfifo test_frame test_frame_dispatcher test_topic_registry test_subscriber_sender test_delivery
 	ctest --test-dir build-tsan --output-on-failure --no-tests=error
 
 # old names, kept so `make mac` / `make re-mac` still work

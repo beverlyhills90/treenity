@@ -4,18 +4,21 @@ import topic;
 import std;
 import topic_registry;
 import protocol;
+import hash_map;
 
 TEST(TOPICREGISTRY, EmptySearch){
+	HashMap<SubscriberCard> clients{};
 	TopicRegistry registry;
 	const auto res = registry.find_topic("test_topic");
 	EXPECT_FALSE(res);
 }
 
 TEST(TOPICREGISTRY, CreateTopics){
+	HashMap<SubscriberCard> clients{};
 	TopicRegistry registry;
 	for(int i = 0; i < 5; i++){
 		const auto prefix = std::to_string(i);
-		const auto res = registry.register_topic("test_topic_" + prefix);
+		const auto res = registry.register_topic("test_topic_" + prefix, clients);
 		ASSERT_EQ(res, 0);
 	}
 	std::vector<std::string> topics_name;
@@ -35,40 +38,45 @@ TEST(TOPICREGISTRY, CreateTopics){
 }
 
 TEST(TOPICREGISTRY, DoubleName){
+	HashMap<SubscriberCard> clients{};
 	TopicRegistry registry;
-	auto res = registry.register_topic("test_topic");
+	auto res = registry.register_topic("test_topic", clients);
 	EXPECT_EQ(res, 0);
-	auto new_res = registry.register_topic("test_topic");
+	auto new_res = registry.register_topic("test_topic", clients);
 	EXPECT_EQ(new_res, 2);
 }
 
 TEST(TOPICREGISTRY, SingleCharacterNameAccepted){
+	HashMap<SubscriberCard> clients{};
 	TopicRegistry registry;
 	const std::string name = "a";
-	ASSERT_EQ(registry.register_topic(name), 0);
+	ASSERT_EQ(registry.register_topic(name, clients), 0);
 	EXPECT_NE(registry.find_topic(name), nullptr);
 	EXPECT_EQ(registry.get_topics_list(), std::vector<std::string>{name});
 }
 
 TEST(TOPICREGISTRY, MaximumLengthNameAccepted){
+	HashMap<SubscriberCard> clients{};
 	TopicRegistry registry;
 	const std::string name(32, 'a');
-	ASSERT_EQ(registry.register_topic(name), 0);
+	ASSERT_EQ(registry.register_topic(name, clients), 0);
 	EXPECT_NE(registry.find_topic(name), nullptr);
 	EXPECT_EQ(registry.get_topics_list(), std::vector<std::string>{name});
 }
 
 TEST(TOPICREGISTRY, EmptyNameRejected){
+	HashMap<SubscriberCard> clients{};
 	TopicRegistry registry;
-	EXPECT_EQ(registry.register_topic(""), 1);
+	EXPECT_EQ(registry.register_topic("", clients), 1);
 	EXPECT_EQ(registry.find_topic(""), nullptr);
 	EXPECT_TRUE(registry.get_topics_list().empty());
 }
 
 TEST(TOPICREGISTRY, NameOverMaximumLengthRejected){
+	HashMap<SubscriberCard> clients{};
 	TopicRegistry registry;
 	const std::string name(33, 'a');
-	EXPECT_EQ(registry.register_topic(name), 1);
+	EXPECT_EQ(registry.register_topic(name, clients), 1);
 	EXPECT_EQ(registry.find_topic(name), nullptr);
 	EXPECT_TRUE(registry.get_topics_list().empty());
 }
