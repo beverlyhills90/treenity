@@ -17,6 +17,8 @@ target_sources(server_core
     src/server/topic.ixx
 )
 target_compile_options(server_core PRIVATE -Wall -Wextra -Wconversion)
+# topic delivery looks subscribers up in the hashmap and builds MSG frames
+target_link_libraries(server_core PUBLIC hashmap_core common_core)
 
 # code shared by server and client (protocol frames)
 add_library(common_core)
@@ -123,6 +125,10 @@ add_executable(test_topic_registry EXCLUDE_FROM_ALL tests/test_topic_registry.cp
 target_compile_options(test_topic_registry PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_topic_registry PRIVATE topic_registry_core GTest::gtest_main)
 
+add_executable(test_delivery EXCLUDE_FROM_ALL tests/test_delivery.cpp)
+target_compile_options(test_delivery PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(test_delivery PRIVATE server_core GTest::gtest_main)
+
 add_executable(test_subscriber_sender EXCLUDE_FROM_ALL tests/test_subscriber_sender.cpp)
 target_compile_options(test_subscriber_sender PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_subscriber_sender PRIVATE subscriber_sender_core GTest::gtest_main)
@@ -137,3 +143,4 @@ gtest_discover_tests(test_frame TEST_PREFIX "FrameParser." PROPERTIES TIMEOUT 5)
 gtest_discover_tests(test_frame_dispatcher TEST_PREFIX "FrameDispatcher." PROPERTIES TIMEOUT 5)
 gtest_discover_tests(test_topic_registry TEST_PREFIX "TopicRegistry." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_subscriber_sender TEST_PREFIX "SubscriberSender." PROPERTIES TIMEOUT 10)
+gtest_discover_tests(test_delivery TEST_PREFIX "Delivery." PROPERTIES TIMEOUT 10)
