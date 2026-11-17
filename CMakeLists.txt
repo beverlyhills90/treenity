@@ -65,7 +65,10 @@ target_sources(command_handler_core
     src/server/command_handler.ixx
 )
 target_compile_options(command_handler_core PRIVATE -Wall -Wextra -Wconversion)
-target_link_libraries(command_handler_core PUBLIC topic_registry_core)
+target_link_libraries(command_handler_core
+    PUBLIC topic_registry_core hashmap_core subscriber_sender_core
+    PRIVATE nlohmann_json::nlohmann_json
+)
 
 add_library(fifo_core EXCLUDE_FROM_ALL)
 target_sources(fifo_core
@@ -112,10 +115,13 @@ target_sources(hashmap_core
 target_compile_options(hashmap_core PRIVATE -Wall -Wextra -Wconversion)
 
 include(FetchContent)
+FetchContent_Declare(nlohmann_json
+    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+)
 FetchContent_Declare(googletest
     URL https://github.com/google/googletest/archive/refs/tags/v1.17.0.tar.gz
 )
-FetchContent_MakeAvailable(googletest)
+FetchContent_MakeAvailable(googletest nlohmann_json)
 add_executable(
   testserv EXCLUDE_FROM_ALL tests/test_trie.cpp tests/test_channel.cpp tests/test_msg_log.cpp
   tests/test_topic.cpp tests/test_protocol.cpp tests/test_protocol_deserialize.cpp
@@ -158,7 +164,7 @@ target_link_libraries(test_subscriber_sender PRIVATE subscriber_sender_core GTes
 
 add_executable(test_command_handler EXCLUDE_FROM_ALL tests/test_command_handler.cpp)
 target_compile_options(test_command_handler PRIVATE -Wall -Wextra -Wconversion)
-target_link_libraries(test_command_handler PRIVATE command_handler_core GTest::gtest_main)
+target_link_libraries(test_command_handler PRIVATE command_handler_core nlohmann_json::nlohmann_json GTest::gtest_main)
 
 
 enable_testing()

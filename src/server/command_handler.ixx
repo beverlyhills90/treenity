@@ -8,6 +8,7 @@ import topic;
 import protocol;
 import hash_map;
 import validation;
+import subscriber_sender;
 
 
 using ServerCommand = std::variant<CREATE,LIST,PRODUCE_OPEN,
@@ -18,7 +19,8 @@ using ServerCommand = std::variant<CREATE,LIST,PRODUCE_OPEN,
 export class ServerRequestHandler{
 private:
 	TopicRegistry &registry;
-	HashMap& client_map;
+	HashMap<SubscriberCard>& client_map;
+	HashMap<std::shared_ptr<Sender>>& sender_map;
 
 	RESPONSE create_response(std::uint8_t request_type, std::uint8_t status, std::string text){
 		const RESPONSE response{
@@ -38,7 +40,7 @@ private:
 			return std::nullopt;
 		}
 
-		const auto res = registry.register_topic(create.topic);
+		const auto res = registry.register_topic(create.topic, client_map);
 		if (res == 2)
 			return create_response(CREATE::type, res, "Topic already exists.");
 		if (res == 1)
@@ -75,24 +77,61 @@ private:
 			return create_response(INFO::type, 1, "Invalid client ID format.");
 		}
 		const auto client_info = client_map.find(info_command.client_id);
-		if (client_info == nullptr){
+		if (!client_info.has_value()){
 			return create_response(INFO::type, 2, "Client not found.");
 		}
 		nlohmann::json data = {
 			{"client", info_command.client_id},
-			{"topic", client_info->value.topic},
-			{"offset", client_info->value.offset},
-			{"prefix", client_info->value.prefix},
-			{"ipc", client_info->value.ipc_path}
+			{"topic", client_info->topic},
+			{"offset", client_info->offset},
+			{"prefix", client_info->prefix},
+			{"ipc", client_info->ipc_path}
 		};
 		std::string text = data.dump();
 		return create_response(INFO::type, 0, text);
 	}
 
+	std::optional<RESPONSE> handle_produce_o(const ServerCommand &command){
+		const auto& produce_o_command = std::get<PRODUCE_OPEN>(command);
+		if (!validate_fifo_path(produce_o_command.reply_path)){
+			std::println(std::cerr, "Invalid reply FIFO path.");
+			return std::nullopt;
+		}
+		if (!validate_topic_name(produce_o_command.topic))
+			return create_response(PRODUCE_OPEN::type, 1, "Invalid topic name.");
+		const auto topic = registry.find_topic(produce_o_command.topic);
+		if (topic != nullptr){
+			return create_response(PRODUCE_OPEN::type, 0 , "");
+		}
+		return create_response(PRODUCE_OPEN::type, 2, "Topic not found.");
+	}
+
+	std::optional<RESPONSE> handle_produce(const ServerCommand &command){
+		const auto& produce_command = std::get<PRODUCE>(command);
+		if (!validate_fifo_path(produce_command.reply_path)){
+			std::println(std::cerr, "Invalid reply FIFO path.");
+			return std::nullopt;
+		}
+		if (!validate_topic_name(produce_command.topic))
+			return create_response(PRODUCE::type, 1, "Invalid topic name.");
+		//Not sure if value + key len has to be checked on entry.
+		auto const res =  registry.find_topic(produce_command.topic);
+		if (res == nullptr)
+			return create_response(PRODUCE::type, 2, "Topic not found.");
+		Produce topic_produce{
+			.key=produce_command.key,
+			.value=produce_command.value
+		};
+		if(!res->send_command(topic_produce))
+			return create_response(PRODUCE::type, 3, "Failed to enqueue message.");
+		return create_response(PRODUCE::type, 0, "");
+	}
+
 public:
-	ServerRequestHandler(TopicRegistry &topic_registry, HashMap &client_map):
+	ServerRequestHandler(TopicRegistry &topic_registry, HashMap<SubscriberCard> &client_map, HashMap<std::shared_ptr<Sender>> &sender_map):
 	registry(topic_registry),
-	client_map(client_map)
+	client_map(client_map),
+	sender_map(sender_map)
 	{}
 
 	std::optional<RESPONSE> handle(const ServerCommand &command){
@@ -100,6 +139,12 @@ public:
 			return handle_create(command);
 		if (std::holds_alternative<LIST>(command))
 			return handle_list(command);
+		if (std::holds_alternative<INFO>(command))
+			return handle_info(command);
+		if (std::holds_alternative<PRODUCE_OPEN>(command))
+			return handle_produce_o(command);
+		if (std::holds_alternative<PRODUCE>(command))
+			return handle_produce(command);
 
 		return std::nullopt;
 	}
