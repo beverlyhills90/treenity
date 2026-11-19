@@ -98,6 +98,16 @@ target_sources(subscriber_sender_core
 target_compile_options(subscriber_sender_core PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(subscriber_sender_core PUBLIC server_core common_core fifo_core)
 
+# owner thread: the only place where subscriber Senders are kept and destroyed
+add_library(sender_owner_core EXCLUDE_FROM_ALL)
+target_sources(sender_owner_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/server/sender_owner.ixx
+)
+target_compile_options(sender_owner_core PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(sender_owner_core PUBLIC subscriber_sender_core)
+
 add_executable(server src/server/main.cpp)
 add_executable(client src/client/main.cpp)
 target_link_libraries(server PRIVATE command_handler_core fifo_core)
@@ -166,6 +176,10 @@ add_executable(test_command_handler EXCLUDE_FROM_ALL tests/test_command_handler.
 target_compile_options(test_command_handler PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_command_handler PRIVATE command_handler_core nlohmann_json::nlohmann_json GTest::gtest_main)
 
+add_executable(test_sender_owner EXCLUDE_FROM_ALL tests/test_sender_owner.cpp)
+target_compile_options(test_sender_owner PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(test_sender_owner PRIVATE sender_owner_core GTest::gtest_main)
+
 
 enable_testing()
 include(GoogleTest)
@@ -180,3 +194,4 @@ gtest_discover_tests(test_delivery TEST_PREFIX "Delivery." PROPERTIES TIMEOUT 10
 gtest_discover_tests(test_logger TEST_PREFIX "Logger." PROPERTIES TIMEOUT 10)
 
 gtest_discover_tests(test_command_handler TEST_PREFIX "CommandHandler." PROPERTIES TIMEOUT 10)
+gtest_discover_tests(test_sender_owner TEST_PREFIX "SenderOwner." PROPERTIES TIMEOUT 10)
