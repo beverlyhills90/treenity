@@ -4,12 +4,14 @@ import std;
 import fifo;
 import channel;
 import protocol;
-
+import logger;
 
 export class Sender{
     private:
         Fifo writer{{.write = true}};
+        std::string ipc_path;
         std::shared_ptr<chan::Channel<std::vector<std::byte>>> ch;
+        Logger& logger; 
         std::jthread worker_thread;
         auto run(){
             for(;;){
@@ -17,7 +19,9 @@ export class Sender{
                 if(rcv.has_value()){
                     std::string_view sv{reinterpret_cast<const char*>(rcv->data()), rcv->size()};
                     if (auto writed=writer.write_to_channel(sv); !writed){
-                        //TODO log thread channel 
+                        //TODO log thread channel
+                        
+                        logger.log(Level::Error, std::format("Sender {}",ipc_path), writed.error().code.message());
                         ch->close();
                         break; 
                     }
@@ -31,12 +35,12 @@ export class Sender{
             }
         }
         
-        Sender() = default;
+        Sender(std::string ipc_path,Logger& log):ipc_path(std::move(ipc_path)),logger(log){};
     public:
         Sender(const Sender&) = delete;
         Sender& operator=(const Sender&) = delete;
-        static std::expected<std::unique_ptr<Sender>, std::error_code> create(const std::string& ipc_path){
-            std::unique_ptr<Sender> self{new Sender()};
+        static std::expected<std::unique_ptr<Sender>, std::error_code> create(const std::string& ipc_path,Logger& log){
+            std::unique_ptr<Sender> self{new Sender(ipc_path,log)};
             self->ch = std::make_shared<chan::Channel<std::vector<std::byte>>>();
             if (auto opened = self->writer.open_channel(ipc_path,true);!opened)
                 return std::unexpected(opened.error());

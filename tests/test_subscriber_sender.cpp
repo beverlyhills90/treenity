@@ -6,6 +6,7 @@ import std;
 import fifo;
 import subscriber_sender;
 import protocol;
+import logger;
 
 
 class FIFO : public testing::Test {
@@ -50,8 +51,9 @@ TEST_F(FIFO,SingleOne){
     ASSERT_TRUE(reader.create_channel(path));
     ASSERT_TRUE(reader.open_channel(path, true)) ;
     auto msg = MSG{.offset=1,.key="test",.value="value0"};
+    Logger logger{std::cerr};   // must outlive the Sender, so it is declared first
     {
-        auto sender = Sender::create(path);
+        auto sender = Sender::create(path, logger);
         ASSERT_TRUE(sender.has_value()) << sender.error().message();
         (*sender)->channel()->send(msg.serialize());
     }

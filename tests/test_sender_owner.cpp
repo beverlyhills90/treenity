@@ -9,6 +9,7 @@ import channel;
 import protocol;
 import subscriber_sender;
 import sender_owner;
+import logger;
 
 using FrameChannel = chan::Channel<std::vector<std::byte>>;
 
@@ -35,6 +36,8 @@ static std::vector<std::byte> shutdown_frame() {
 
 class SenderOwnerTest : public testing::Test {
 protected:
+        // Outlives every Sender: clients and owners are locals of the test body.
+        Logger logger{std::cerr};
         std::filesystem::path directory;
 
         void SetUp() override {
@@ -68,7 +71,7 @@ protected:
                 const auto opened = client.reader.open_channel(path, true);
                 ASSERT_TRUE(opened.has_value()) << opened.error().message();
 
-                auto sender = Sender::create(path);
+                auto sender = Sender::create(path, logger);
                 ASSERT_TRUE(sender.has_value()) << sender.error().message();
                 client.sender = std::move(*sender);
                 client.ch = client.sender->channel();
