@@ -86,8 +86,6 @@ target_sources(fifo_core
     src/fifo/sigint_handler.ixx
 )
 target_compile_options(fifo_core PRIVATE -Wall -Wextra -Wconversion)
-# sigint_handler reports sigaction errors through the logger
-target_link_libraries(fifo_core PUBLIC logger_core)
 
 add_library(frame_core EXCLUDE_FROM_ALL)
 target_sources(frame_core
