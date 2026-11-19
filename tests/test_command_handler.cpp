@@ -563,6 +563,26 @@ TEST_F(SubscribeHandlerTest, DisconnectReleasesActiveIdAndPreservesMetadata){
 	expect_saved_metadata(*saved);
 }
 
+TEST_F(SubscribeHandlerTest, InfoHandlesNonUtf8PrefixWithoutThrowing){
+	const SubscriberCard card{
+		.topic = "events",
+		.offset = 7,
+		.prefix = std::string(1, static_cast<char>(0xff)),
+		.ipc_path = fifo_path,
+		.channel = nullptr
+	};
+	ASSERT_TRUE(clients.insert("client0", card));
+	const INFO request{
+		.reply_path = fifo_path,
+		.client_id = "client0"
+	};
+
+	EXPECT_NO_THROW({
+		const auto result = handler.handle(request);
+		EXPECT_TRUE(result.has_value());
+	});
+}
+
 namespace {
 
 class CommitHandlerTest : public SubscribeHandlerTest{
