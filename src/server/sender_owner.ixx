@@ -68,8 +68,11 @@ export class SenderOwner{
             return ch.send(Remove{.id=std::move(id)});
         }
     
+        // Returns only after the owner thread has destroyed every Sender.
         auto stop(){
             ch.close();
+            if (worker_thread.joinable())
+                worker_thread.join();
         }
         ~SenderOwner(){
             stop();

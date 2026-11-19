@@ -257,6 +257,54 @@ TEST_F(SenderOwnerTest, StopShutsDownAll) {
         }
 }
 
+// Reads what is already in the FIFO without waiting. EAGAIN means a writer is still open,
+// i.e. some Sender is still alive.
+static std::expected<std::vector<std::byte>, std::error_code> read_now(Fifo& reader) {
+        std::vector<std::byte> out;
+        std::array<std::byte, 4096> buf;
+        for (;;) {
+                const auto n = reader.read_from_channel(buf);
+                if (!n)
+                        return std::unexpected(n.error());
+                if (*n == 0)
+                        return out;
+                const auto chunk = std::span(buf).first(*n);
+                out.insert(out.end(), chunk.begin(), chunk.end());
+        }
+}
+
+TEST_F(SenderOwnerTest, StopReturnsAfterSendersDestroyed) {
+        constexpr std::uint32_t pending = 100;
+        std::array<Client, 3> clients;
+        std::array<std::vector<std::byte>, 3> expected;
+
+        SenderOwner owner;
+        for (std::size_t i = 0; i < clients.size(); ++i) {
+                const auto id = std::format("c{}", i);
+                ASSERT_NO_FATAL_FAILURE(Connect(clients[i], id));
+                ASSERT_TRUE(owner.add(id, std::move(clients[i].sender)));
+                // Queued frames keep each Sender busy for a while after stop() is called.
+                for (std::uint32_t m = 0; m < pending; ++m) {
+                        auto frame = msg(m, id, "pending");
+                        expected[i].insert(expected[i].end(), frame.begin(), frame.end());
+                        ASSERT_TRUE(clients[i].ch->send(std::move(frame)));
+                }
+                const auto shd = shutdown_frame();
+                expected[i].insert(expected[i].end(), shd.begin(), shd.end());
+        }
+
+        owner.stop();
+
+        // No waiting from here on: stop() must return only after every Sender is destroyed.
+        for (std::size_t i = 0; i < clients.size(); ++i) {
+                EXPECT_TRUE(clients[i].ch->is_close()) << "client " << i;
+                const auto got = read_now(clients[i].reader);
+                ASSERT_TRUE(got.has_value())
+                        << "client " << i << ": Sender still alive after stop(): " << got.error().message();
+                EXPECT_EQ(*got, expected[i]) << "client " << i;
+        }
+}
+
 TEST_F(SenderOwnerTest, DestructorShutsDownAll) {
         Client a, b;
         ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
