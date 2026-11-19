@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <cerrno>
+#include <stdlib.h>
 import std;
 import topic;
 import command_handler;
@@ -7,6 +9,7 @@ import protocol;
 import topic_registry;
 import hash_map;
 import subscriber_sender;
+import fifo;
 
 using namespace std::string_literals;
 
@@ -245,4 +248,299 @@ TEST(COMMAND_HANDLER, ProduceRejectsInvalidReplyPath){
 	};
 
 	EXPECT_FALSE(handler.handle(command).has_value());
+}
+
+namespace {
+
+struct SubscribeTestDirectory{
+	std::filesystem::path path;
+
+	~SubscribeTestDirectory(){
+		if (!path.empty()){
+			std::error_code error;
+			std::filesystem::remove_all(path, error);
+			EXPECT_FALSE(error) << error.message();
+		}
+	}
+};
+
+class SubscribeHandlerTest : public testing::Test{
+protected:
+	// Reverse destruction order keeps the reader and client map alive until
+	// the topic and Sender workers have finished, then removes the directory.
+	SubscribeTestDirectory directory;
+	Fifo reader{{.read = true, .owner = true}};
+	HashMap<SubscriberCard> clients;
+	HashMap<std::shared_ptr<Sender>> senders;
+	TopicRegistry registry;
+	ServerRequestHandler handler{registry, clients, senders};
+	std::string fifo_path;
+
+	void SetUp() override{
+		std::error_code error;
+		const auto temporary_root = std::filesystem::temp_directory_path(error);
+		ASSERT_FALSE(error) << error.message();
+		std::string pattern = (temporary_root / "treenity-subscribe-tests-XXXXXX").string();
+		const auto created_directory = mkdtemp(pattern.data());
+		ASSERT_NE(created_directory, nullptr)
+			<< std::error_code(errno, std::generic_category()).message();
+		directory.path = created_directory;
+		fifo_path = (directory.path / "reply").string();
+
+		const auto created = reader.create_channel(fifo_path);
+		ASSERT_TRUE(created.has_value()) << created.error().message();
+		const auto opened = reader.open_channel(fifo_path, true);
+		ASSERT_TRUE(opened.has_value()) << opened.error().message();
+		ASSERT_EQ(registry.register_topic("events", clients), 0);
+	}
+
+	SUBSCRIBE make_request() const{
+		return SUBSCRIBE{
+			.reply_path = fifo_path,
+			.client_id = "client0",
+			.topic = "events",
+			.prefix = "user.",
+			.has_offset = 0,
+			.offset = 0
+		};
+	}
+
+	SubscriberCard saved_card() const{
+		return SubscriberCard{
+			.topic = "events",
+			.offset = 7,
+			.prefix = "old.",
+			.ipc_path = (directory.path / "old_reply").string(),
+			.channel = nullptr
+		};
+	}
+
+	void expect_response(const std::optional<RESPONSE>& result,
+	                     std::uint8_t status, const std::string& text){
+		ASSERT_TRUE(result.has_value());
+		EXPECT_EQ(result->request_type, SUBSCRIBE::type);
+		EXPECT_EQ(result->status, status);
+		EXPECT_EQ(result->text, text);
+	}
+
+	void expect_no_subscription(){
+		EXPECT_EQ(clients.get_size(), 0u);
+		EXPECT_EQ(senders.get_size(), 0u);
+	}
+
+	void expect_subscription(const SUBSCRIBE& command, std::uint32_t offset){
+		const auto card = clients.find(command.client_id);
+		ASSERT_TRUE(card.has_value());
+		EXPECT_EQ(card->topic, command.topic);
+		EXPECT_EQ(card->offset, offset);
+		EXPECT_EQ(card->prefix, command.prefix);
+		EXPECT_EQ(card->ipc_path, command.reply_path);
+		const auto sender = senders.find(command.client_id);
+		ASSERT_TRUE(sender.has_value());
+		ASSERT_NE(*sender, nullptr);
+		EXPECT_NE(card->channel, nullptr);
+		EXPECT_EQ(card->channel, sender.value()->channel());
+		EXPECT_EQ(clients.get_size(), 1u);
+		EXPECT_EQ(senders.get_size(), 1u);
+	}
+
+	void expect_saved_metadata(const SubscriberCard& expected){
+		const auto card = clients.find("client0");
+		ASSERT_TRUE(card.has_value());
+		EXPECT_EQ(card->topic, expected.topic);
+		EXPECT_EQ(card->offset, expected.offset);
+		EXPECT_EQ(card->prefix, expected.prefix);
+		EXPECT_EQ(card->ipc_path, expected.ipc_path);
+		EXPECT_EQ(card->channel, expected.channel);
+		EXPECT_EQ(clients.get_size(), 1u);
+	}
+};
+
+}
+
+TEST_F(SubscribeHandlerTest, RejectsInvalidReplyPath){
+	auto command = make_request();
+	command.reply_path = "";
+
+	EXPECT_FALSE(handler.handle(command).has_value());
+	expect_no_subscription();
+}
+
+TEST_F(SubscribeHandlerTest, RejectsInvalidTopicName){
+	auto command = make_request();
+	command.topic = "bad topic";
+
+	expect_response(handler.handle(command), 1, "Invalid topic name.");
+	expect_no_subscription();
+}
+
+TEST_F(SubscribeHandlerTest, RejectsInvalidClientId){
+	auto command = make_request();
+	command.client_id = "bad id";
+
+	expect_response(handler.handle(command), 1, "Invalid client id.");
+	expect_no_subscription();
+}
+
+TEST_F(SubscribeHandlerTest, RejectsMissingTopic){
+	auto command = make_request();
+	command.topic = "missing";
+
+	expect_response(handler.handle(command), 2, "Topic not found.");
+	expect_no_subscription();
+}
+
+TEST_F(SubscribeHandlerTest, RegistersNewClientFromZero){
+	const auto command = make_request();
+
+	expect_response(handler.handle(command), 0, "");
+	expect_subscription(command, 0);
+}
+
+TEST_F(SubscribeHandlerTest, RegistersNewClientWithExplicitOffset){
+	auto command = make_request();
+	command.has_offset = 1;
+	command.offset = 42;
+
+	expect_response(handler.handle(command), 0, "");
+	expect_subscription(command, 42);
+}
+
+TEST_F(SubscribeHandlerTest, RejectsActiveClientWithoutChangingSubscription){
+	const auto first = make_request();
+	const auto result = handler.handle(first);
+	ASSERT_TRUE(result.has_value());
+	ASSERT_EQ(result->status, 0);
+	const auto original_sender = senders.find(first.client_id);
+	ASSERT_TRUE(original_sender.has_value());
+
+	auto duplicate = first;
+	duplicate.prefix = "changed.";
+	duplicate.has_offset = 1;
+	duplicate.offset = 123;
+
+	expect_response(handler.handle(duplicate), 2, "Client has an active subscribe.");
+	expect_subscription(first, 0);
+	const auto current_sender = senders.find(first.client_id);
+	ASSERT_TRUE(current_sender.has_value());
+	EXPECT_EQ(*current_sender, *original_sender);
+}
+
+TEST_F(SubscribeHandlerTest, SenderFailureDoesNotCreateSubscription){
+	auto command = make_request();
+	command.reply_path = (directory.path / "missing_fifo").string();
+
+	EXPECT_FALSE(handler.handle(command).has_value());
+	expect_no_subscription();
+}
+
+TEST_F(SubscribeHandlerTest, QueueFailureDoesNotCreateSubscription){
+	auto topic = registry.find_topic("events");
+	ASSERT_NE(topic, nullptr);
+	topic->stop();
+
+	expect_response(handler.handle(make_request()), 3, "Failed to enqueue message.");
+	expect_no_subscription();
+}
+
+TEST_F(SubscribeHandlerTest, QueueFailurePreservesSavedMetadata){
+	const auto saved = saved_card();
+	ASSERT_TRUE(clients.insert("client0", saved));
+	auto topic = registry.find_topic("events");
+	ASSERT_NE(topic, nullptr);
+	topic->stop();
+	auto command = make_request();
+	command.has_offset = 1;
+	command.offset = 42;
+
+	expect_response(handler.handle(command), 3, "Failed to enqueue message.");
+	expect_saved_metadata(saved);
+	EXPECT_EQ(senders.get_size(), 0u);
+}
+
+TEST_F(SubscribeHandlerTest, ResumesSavedOffsetAndRefreshesConnection){
+	ASSERT_TRUE(clients.insert("client0", saved_card()));
+	const auto command = make_request();
+
+	expect_response(handler.handle(command), 0, "");
+	expect_subscription(command, 7);
+}
+
+TEST_F(SubscribeHandlerTest, ExplicitOffsetOverridesSavedOffset){
+	ASSERT_TRUE(clients.insert("client0", saved_card()));
+	auto command = make_request();
+	command.has_offset = 1;
+	command.offset = 42;
+
+	expect_response(handler.handle(command), 0, "");
+	expect_subscription(command, 42);
+}
+
+TEST_F(SubscribeHandlerTest, ExplicitZeroOverridesSavedOffset){
+	ASSERT_TRUE(clients.insert("client0", saved_card()));
+	auto command = make_request();
+	command.has_offset = 1;
+	command.offset = 0;
+
+	expect_response(handler.handle(command), 0, "");
+	expect_subscription(command, 0);
+}
+
+TEST_F(SubscribeHandlerTest, FailedSenderDoesNotLeaveOldPrefix){
+	auto failed = make_request();
+	failed.reply_path = (directory.path / "missing_fifo").string();
+	failed.prefix = "old.";
+	ASSERT_FALSE(handler.handle(failed).has_value());
+
+	auto retried = make_request();
+	retried.prefix = "new.";
+	const auto subscribed = handler.handle(retried);
+	ASSERT_TRUE(subscribed.has_value());
+	ASSERT_EQ(subscribed->status, 0);
+
+	const PRODUCE unwanted{
+		.reply_path = fifo_path,
+		.topic = "events",
+		.key = "old.event",
+		.value = "unexpected"
+	};
+	const PRODUCE marker{
+		.reply_path = fifo_path,
+		.topic = "events",
+		.key = "new.marker",
+		.value = "marker"
+	};
+	const auto first = handler.handle(unwanted);
+	const auto second = handler.handle(marker);
+	ASSERT_TRUE(first.has_value());
+	ASSERT_TRUE(second.has_value());
+	ASSERT_EQ(first->status, 0);
+	ASSERT_EQ(second->status, 0);
+
+	const auto expected = MSG{
+		.offset = 1, .key = marker.key, .value = marker.value
+	}.serialize();
+	std::vector<std::byte> received;
+	std::array<std::byte, 256> buffer{};
+	bool marker_received = false;
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+	// The matching marker follows old.event in the topic's queue. Once it
+	// arrives, any wrongly delivered old-prefix message must precede it.
+	while (std::chrono::steady_clock::now() < deadline){
+		const auto count = reader.read_from_channel(buffer);
+		if (count.has_value() && *count > 0){
+			const auto bytes = std::span(buffer).first(*count);
+			received.insert(received.end(), bytes.begin(), bytes.end());
+			marker_received = std::search(received.begin(), received.end(),
+				expected.begin(), expected.end()) != received.end();
+			if (marker_received)
+				break;
+		} else if (!count.has_value()){
+			ASSERT_EQ(count.error(), std::make_error_code(std::errc::resource_unavailable_try_again));
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	ASSERT_TRUE(marker_received) << "The synchronization message was not delivered.";
+	EXPECT_EQ(received, expected)
+		<< "The rejected old-prefix subscription affected the new connection.";
 }
