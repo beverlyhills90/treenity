@@ -47,10 +47,16 @@ TEST(TopicUnsubscribe, UnsubscribedGetsNothing){
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "control", .prefix = ""}));
 	ASSERT_TRUE(topic.send_command(Unsubscribe{.client_id = "a", .prefix = "user."}));
 	ASSERT_TRUE(topic.send_command(Produce{.key = "user.x", .value = "v"}));
+	// control (prefix "") is served before "user." subscribers, so wait for a later frame
+	// that only control gets: by then the topic has finished delivering "user.x" to everyone.
+	ASSERT_TRUE(topic.send_command(Produce{.key = "marker", .value = "m"}));
 
+	const auto first = control->receive();
 	const auto marker = control->receive();
+	ASSERT_TRUE(first.has_value());
 	ASSERT_TRUE(marker.has_value());
-	EXPECT_EQ(*marker, msg_bytes(0, "user.x", "v"));
+	EXPECT_EQ(*first, msg_bytes(0, "user.x", "v"));
+	EXPECT_EQ(*marker, msg_bytes(1, "marker", "m"));
 
 	EXPECT_TRUE(drain(*a).empty());
 }
@@ -130,10 +136,16 @@ TEST(TopicUnsubscribe, UnsubscribeTwice){
 	ASSERT_TRUE(topic.send_command(Unsubscribe{.client_id = "a", .prefix = "user."}));
 	ASSERT_TRUE(topic.send_command(Unsubscribe{.client_id = "a", .prefix = "user."}));
 	ASSERT_TRUE(topic.send_command(Produce{.key = "user.x", .value = "v"}));
+	// control (prefix "") is served before "user." subscribers, so wait for a later frame
+	// that only control gets: by then the topic has finished delivering "user.x" to everyone.
+	ASSERT_TRUE(topic.send_command(Produce{.key = "marker", .value = "m"}));
 
+	const auto first = control->receive();
 	const auto marker = control->receive();
+	ASSERT_TRUE(first.has_value());
 	ASSERT_TRUE(marker.has_value());
-	EXPECT_EQ(*marker, msg_bytes(0, "user.x", "v"));
+	EXPECT_EQ(*first, msg_bytes(0, "user.x", "v"));
+	EXPECT_EQ(*marker, msg_bytes(1, "marker", "m"));
 
 	EXPECT_TRUE(drain(*a).empty());
 }
@@ -152,12 +164,18 @@ TEST(TopicUnsubscribe, ResubscribeAfterUnsubscribe){
 	ASSERT_TRUE(topic.send_command(Produce{.key = "user.1", .value = "while away"}));
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "a", .prefix = "user."}));
 	ASSERT_TRUE(topic.send_command(Produce{.key = "user.2", .value = "back"}));
+	// control (prefix "") is served before "user." subscribers, so wait for a later frame
+	// that only control gets: by then the topic has finished delivering "user.2" to a.
+	ASSERT_TRUE(topic.send_command(Produce{.key = "marker", .value = "m"}));
 
 	const auto first = control->receive();
 	const auto second = control->receive();
+	const auto marker = control->receive();
 	ASSERT_TRUE(first.has_value());
 	ASSERT_TRUE(second.has_value());
+	ASSERT_TRUE(marker.has_value());
 	EXPECT_EQ(*second, msg_bytes(1, "user.2", "back"));
+	EXPECT_EQ(*marker, msg_bytes(2, "marker", "m"));
 
 	// Nothing while unsubscribed, exactly one copy after coming back.
 	EXPECT_EQ(drain(*a), std::vector<Bytes>{msg_bytes(1, "user.2", "back")});
