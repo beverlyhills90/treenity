@@ -1,0 +1,335 @@
+#include <gtest/gtest.h>
+#include <cerrno>
+#include <stdlib.h>
+
+import std;
+import fifo;
+import sigint_handler;
+import channel;
+import protocol;
+import subscriber_sender;
+import sender_owner;
+
+using FrameChannel = chan::Channel<std::vector<std::byte>>;
+
+struct Client {
+        Fifo reader{{.read = true, .owner = true}};
+        std::unique_ptr<Sender> sender;
+        std::shared_ptr<FrameChannel> ch;
+};
+
+static std::vector<std::byte> concat(std::initializer_list<std::vector<std::byte>> frames) {
+        std::vector<std::byte> out;
+        for (const auto& f : frames)
+                out.insert(out.end(), f.begin(), f.end());
+        return out;
+}
+
+static std::vector<std::byte> msg(std::uint32_t offset, std::string key, std::string value) {
+        return MSG{.offset = offset, .key = std::move(key), .value = std::move(value)}.serialize();
+}
+
+static std::vector<std::byte> shutdown_frame() {
+        return SHUTDOWN{}.serialize();
+}
+
+class SenderOwnerTest : public testing::Test {
+protected:
+        std::filesystem::path directory;
+
+        void SetUp() override {
+                ASSERT_TRUE(ignore_sigpipe());
+
+                std::error_code error;
+                const auto temporary_root = std::filesystem::temp_directory_path(error);
+                ASSERT_FALSE(error) << error.message();
+
+                std::string pattern = (temporary_root / "treenity-sender-owner-tests-XXXXXX").string();
+                const char* created_directory = mkdtemp(pattern.data());
+                ASSERT_NE(created_directory, nullptr)
+                        << std::error_code(errno, std::generic_category()).message();
+
+                directory = created_directory;
+        }
+
+        void TearDown() override {
+                if (!directory.empty()) {
+                        std::error_code error;
+                        std::filesystem::remove_all(directory, error);
+                        EXPECT_FALSE(error) << error.message();
+                }
+        }
+
+        // Creates the FIFO, opens its read end, then the Sender (a reader must exist first, or ENXIO).
+        void Connect(Client& client, const std::string& name) {
+                const auto path = (directory / name).string();
+                const auto created = client.reader.create_channel(path);
+                ASSERT_TRUE(created.has_value()) << created.error().message();
+                const auto opened = client.reader.open_channel(path, true);
+                ASSERT_TRUE(opened.has_value()) << opened.error().message();
+
+                auto sender = Sender::create(path);
+                ASSERT_TRUE(sender.has_value()) << sender.error().message();
+                client.sender = std::move(*sender);
+                client.ch = client.sender->channel();
+        }
+};
+
+// Reads until EOF, i.e. until the Sender is destroyed and its write end is closed.
+// Hangs (and hits the ctest TIMEOUT) if the owner never destroys the Sender.
+static std::vector<std::byte> read_all(Fifo& reader) {
+        std::vector<std::byte> out;
+        const auto blocking = reader.set_blocking();
+        EXPECT_TRUE(blocking.has_value()) << blocking.error().message();
+        if (!blocking)
+                return out;
+
+        std::array<std::byte, 4096> buf;
+        for (;;) {
+                const auto n = reader.read_from_channel(buf);
+                if (!n) {
+                        ADD_FAILURE() << n.error().message();
+                        break;
+                }
+                if (*n == 0)
+                        break;
+                const auto chunk = std::span(buf).first(*n);
+                out.insert(out.end(), chunk.begin(), chunk.end());
+        }
+        return out;
+}
+
+// --- Add ---
+
+TEST_F(SenderOwnerTest, AddDelivers) {
+        Client a;
+        ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
+
+        SenderOwner owner;
+        ASSERT_TRUE(owner.add("a", std::move(a.sender)));
+        ASSERT_TRUE(a.ch->send(msg(1, "k", "v")));
+        owner.stop();
+
+        EXPECT_EQ(read_all(a.reader), concat({msg(1, "k", "v"), shutdown_frame()}));
+}
+
+TEST_F(SenderOwnerTest, AddSameIdReplacesOld) {
+        Client old_client, new_client;
+        ASSERT_NO_FATAL_FAILURE(Connect(old_client, "old"));
+        ASSERT_NO_FATAL_FAILURE(Connect(new_client, "new"));
+
+        SenderOwner owner;
+        ASSERT_TRUE(owner.add("a", std::move(old_client.sender)));
+        ASSERT_TRUE(owner.add("a", std::move(new_client.sender)));
+
+        // The old Sender is destroyed while the owner is still running.
+        EXPECT_EQ(read_all(old_client.reader), shutdown_frame());
+        EXPECT_TRUE(old_client.ch->is_close());
+
+        // The new one keeps working.
+        EXPECT_FALSE(new_client.ch->is_close());
+        ASSERT_TRUE(new_client.ch->send(msg(7, "k", "after replace")));
+        owner.stop();
+
+        EXPECT_EQ(read_all(new_client.reader), concat({msg(7, "k", "after replace"), shutdown_frame()}));
+}
+
+TEST_F(SenderOwnerTest, AddDifferentIdsIndependent) {
+        Client a, b;
+        ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
+        ASSERT_NO_FATAL_FAILURE(Connect(b, "b"));
+
+        SenderOwner owner;
+        ASSERT_TRUE(owner.add("a", std::move(a.sender)));
+        ASSERT_TRUE(owner.add("b", std::move(b.sender)));
+
+        ASSERT_TRUE(a.ch->send(msg(0, "a", "a0")));
+        ASSERT_TRUE(b.ch->send(msg(0, "b", "b0")));
+        ASSERT_TRUE(a.ch->send(msg(1, "a", "a1")));
+        ASSERT_TRUE(b.ch->send(msg(1, "b", "b1")));
+        ASSERT_TRUE(b.ch->send(msg(2, "b", "b2")));
+        owner.stop();
+
+        EXPECT_EQ(read_all(a.reader), concat({msg(0, "a", "a0"), msg(1, "a", "a1"), shutdown_frame()}));
+        EXPECT_EQ(read_all(b.reader),
+                  concat({msg(0, "b", "b0"), msg(1, "b", "b1"), msg(2, "b", "b2"), shutdown_frame()}));
+}
+
+// --- Remove ---
+
+TEST_F(SenderOwnerTest, RemoveSendsShutdown) {
+        Client a;
+        ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
+
+        SenderOwner owner;
+        ASSERT_TRUE(owner.add("a", std::move(a.sender)));
+        ASSERT_TRUE(owner.remove("a"));
+
+        // EOF while the owner is still running.
+        EXPECT_EQ(read_all(a.reader), shutdown_frame());
+        EXPECT_TRUE(a.ch->is_close());
+}
+
+TEST_F(SenderOwnerTest, RemoveUnknownIdIsNoop) {
+        SenderOwner owner;
+        EXPECT_TRUE(owner.remove("42"));
+
+        Client a;
+        ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
+        ASSERT_TRUE(owner.add("a", std::move(a.sender)));
+        ASSERT_TRUE(a.ch->send(msg(1, "k", "v")));
+        owner.stop();
+
+        EXPECT_EQ(read_all(a.reader), concat({msg(1, "k", "v"), shutdown_frame()}));
+}
+
+TEST_F(SenderOwnerTest, RemoveKeepsOthers) {
+        Client a, b;
+        ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
+        ASSERT_NO_FATAL_FAILURE(Connect(b, "b"));
+
+        SenderOwner owner;
+        ASSERT_TRUE(owner.add("a", std::move(a.sender)));
+        ASSERT_TRUE(owner.add("b", std::move(b.sender)));
+        ASSERT_TRUE(owner.remove("a"));
+
+        EXPECT_EQ(read_all(a.reader), shutdown_frame());
+
+        EXPECT_FALSE(b.ch->is_close());
+        ASSERT_TRUE(b.ch->send(msg(3, "b", "still here")));
+        owner.stop();
+
+        EXPECT_EQ(read_all(b.reader), concat({msg(3, "b", "still here"), shutdown_frame()}));
+}
+
+// --- Dead senders ---
+
+TEST_F(SenderOwnerTest, DeadSenderCollectedOnNextCommand) {
+        Client a;
+        ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
+
+        SenderOwner owner;
+        ASSERT_TRUE(owner.add("a", std::move(a.sender)));
+
+        
+        a.ch->close();
+        ASSERT_TRUE(owner.remove("unrelated"));
+
+        EXPECT_EQ(read_all(a.reader), shutdown_frame());
+}
+
+TEST_F(SenderOwnerTest, DeadSenderDoesNotAffectOthers) {
+        Client a, b;
+        ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
+        ASSERT_NO_FATAL_FAILURE(Connect(b, "b"));
+
+        SenderOwner owner;
+        ASSERT_TRUE(owner.add("a", std::move(a.sender)));
+        ASSERT_TRUE(owner.add("b", std::move(b.sender)));
+
+        a.ch->close();
+        ASSERT_TRUE(owner.remove("unrelated"));
+        EXPECT_EQ(read_all(a.reader), shutdown_frame());
+
+        EXPECT_FALSE(b.ch->is_close());
+        ASSERT_TRUE(b.ch->send(msg(5, "b", "alive")));
+        owner.stop();
+
+        EXPECT_EQ(read_all(b.reader), concat({msg(5, "b", "alive"), shutdown_frame()}));
+}
+
+// --- Stop ---
+
+TEST_F(SenderOwnerTest, StopShutsDownAll) {
+        std::array<Client, 3> clients;
+        SenderOwner owner;
+        for (std::size_t i = 0; i < clients.size(); ++i) {
+                const auto id = std::format("c{}", i);
+                ASSERT_NO_FATAL_FAILURE(Connect(clients[i], id));
+                ASSERT_TRUE(owner.add(id, std::move(clients[i].sender)));
+        }
+
+        owner.stop();
+
+        for (auto& c : clients) {
+                EXPECT_EQ(read_all(c.reader), shutdown_frame());
+                EXPECT_TRUE(c.ch->is_close());
+        }
+}
+
+TEST_F(SenderOwnerTest, DestructorShutsDownAll) {
+        Client a, b;
+        ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
+        ASSERT_NO_FATAL_FAILURE(Connect(b, "b"));
+        {
+                SenderOwner owner;
+                ASSERT_TRUE(owner.add("a", std::move(a.sender)));
+                ASSERT_TRUE(owner.add("b", std::move(b.sender)));
+                ASSERT_TRUE(a.ch->send(msg(1, "a", "pending")));
+        }
+
+        EXPECT_EQ(read_all(a.reader), concat({msg(1, "a", "pending"), shutdown_frame()}));
+        EXPECT_EQ(read_all(b.reader), shutdown_frame());
+}
+
+TEST_F(SenderOwnerTest, StopEmpty) {
+        SenderOwner owner;
+        owner.stop();
+}
+
+TEST_F(SenderOwnerTest, DoubleStop) {
+        Client a;
+        ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
+
+        SenderOwner owner;
+        ASSERT_TRUE(owner.add("a", std::move(a.sender)));
+        owner.stop();
+        owner.stop();
+
+        EXPECT_EQ(read_all(a.reader), shutdown_frame());
+}
+
+TEST_F(SenderOwnerTest, CommandAfterStop) {
+        Client a;
+        ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
+
+        SenderOwner owner;
+        owner.stop();
+
+        EXPECT_FALSE(owner.add("a", std::move(a.sender)));
+        EXPECT_EQ(read_all(a.reader), shutdown_frame());
+        EXPECT_FALSE(owner.remove("a"));
+}
+
+// --- Threads (run under `make tsan`) ---
+
+TEST_F(SenderOwnerTest, ConcurrentCommands) {
+        constexpr int threads = 4;
+        constexpr std::uint32_t messages = 1000;
+
+        SenderOwner owner;
+        {
+                std::vector<std::jthread> workers;
+                for (int t = 0; t < threads; ++t) {
+                        workers.emplace_back([this, &owner, t] {
+                                const auto id = std::format("client{}", t);
+                                Client c;
+                                ASSERT_NO_FATAL_FAILURE(Connect(c, id));
+                                ASSERT_TRUE(owner.add(id, std::move(c.sender)));
+
+                                std::vector<std::byte> expected;
+                                for (std::uint32_t i = 0; i < messages; ++i) {
+                                        auto frame = msg(i, id, std::to_string(i));
+                                        expected.insert(expected.end(), frame.begin(), frame.end());
+                                        ASSERT_TRUE(c.ch->send(std::move(frame)));
+                                }
+                                ASSERT_TRUE(owner.remove(id));
+
+                                const auto shd = shutdown_frame();
+                                expected.insert(expected.end(), shd.begin(), shd.end());
+                                EXPECT_EQ(read_all(c.reader), expected) << id;
+                        });
+                }
+        }
+        owner.stop();
+}
