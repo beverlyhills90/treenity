@@ -50,7 +50,7 @@ export struct MSG{
         auto value = span2str(*value_raw);
         if (value.length() + key.length() + 4*3 != *payload_len) return std::nullopt;
         return MSG{.offset = *offset, .key = key, .value = value};
-    }    
+    }
 };
 
 export struct SHUTDOWN{
@@ -110,8 +110,8 @@ export struct CREATE{
         if(!topic_raw) return std::nullopt;
         auto replay_path = span2str(*reply_path_row);
         auto topic = span2str(*topic_raw);
-        if (replay_path.length() + topic.length() + 2 * 4 != *payload_len) return std::nullopt; 
-        return CREATE{.reply_path = replay_path,.topic = topic};   
+        if (replay_path.length() + topic.length() + 2 * 4 != *payload_len) return std::nullopt;
+        return CREATE{.reply_path = replay_path,.topic = topic};
     }
 };
 
@@ -144,7 +144,7 @@ export struct LIST{
         if (reply_path.length() + 4 != *payload_len) return std::nullopt;
         return LIST{.reply_path=reply_path};
     }
-    
+
 };
 
 export struct PRODUCE_OPEN{
@@ -170,7 +170,7 @@ export struct PRODUCE_OPEN{
         if (!type) return std::nullopt;
         auto payload_len = r.u32();
         if (!payload_len) return std::nullopt;
-        if (*payload_len + 5 != frame.size()) return std::nullopt; 
+        if (*payload_len + 5 != frame.size()) return std::nullopt;
         auto reply_path_len = r.u32();
         if (!reply_path_len) return std::nullopt;
         auto reply_path_raw = r.n(*reply_path_len);
@@ -213,7 +213,7 @@ export struct PRODUCE{
         if (!type) return std::nullopt;
         auto payload_len = r.u32();
         if (!payload_len) return std::nullopt;
-        if (*payload_len + 5 != frame.size()) return std::nullopt; 
+        if (*payload_len + 5 != frame.size()) return std::nullopt;
         auto reply_path_len = r.u32();
         if (!reply_path_len) return std::nullopt;
         auto reply_path_raw = r.n(*reply_path_len);
@@ -260,7 +260,7 @@ export struct SUBSCRIBE{
         auto w = Writer{};
         auto payload_len = static_cast<std::uint32_t>(reply_path.length() + topic.length() + client_id.length() + prefix.length() + 4 * 4 + 1);
         if (has_offset == 1) payload_len += 4;
-        w.u8(type);     
+        w.u8(type);
         w.u32(payload_len);
         w.str(reply_path);
         w.str(client_id);
@@ -336,7 +336,7 @@ export struct COMMIT{
         w.u32(payload_len);
         w.str(reply_path);
         w.str(client_id);
-        w.u32(next_offset);        
+        w.u32(next_offset);
         return w.buf;
     }
 
@@ -378,7 +378,7 @@ export struct DISCONNECT{
         w.str(client_id);
         return w.buf;
     }
-    
+
     static auto deserialize(std::span<const std::byte> frame) -> std::optional<DISCONNECT>{
         auto r = Reader{frame};
         auto type = r.u8();
@@ -476,6 +476,6 @@ export struct RESPONSE{
         if (text.length() + 6 != *payload_len) return std::nullopt;
         return RESPONSE{.request_type = *reques_t, .status = *status ,.text = text};
     }
-    
+
 };
 

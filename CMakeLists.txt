@@ -58,6 +58,18 @@ target_sources(logger_core
 target_compile_options(logger_core PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(logger_core PUBLIC server_core)
 
+add_library(command_handler_core)
+target_sources(command_handler_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/server/command_handler.ixx
+)
+target_compile_options(command_handler_core PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(command_handler_core
+    PUBLIC topic_registry_core hashmap_core subscriber_sender_core
+    PRIVATE nlohmann_json::nlohmann_json
+)
+
 add_library(fifo_core EXCLUDE_FROM_ALL)
 target_sources(fifo_core
     PUBLIC
@@ -88,7 +100,7 @@ target_link_libraries(subscriber_sender_core PUBLIC server_core common_core fifo
 
 add_executable(server src/server/main.cpp)
 add_executable(client src/client/main.cpp)
-target_link_libraries(server PRIVATE topic_registry_core fifo_core)
+target_link_libraries(server PRIVATE command_handler_core fifo_core)
 target_link_libraries(client PRIVATE common_core fifo_core)
 target_compile_options(server PRIVATE  -Wall -Wextra )#-Wconversion
 target_compile_options(client PRIVATE  -Wall -Wextra )
@@ -103,10 +115,13 @@ target_sources(hashmap_core
 target_compile_options(hashmap_core PRIVATE -Wall -Wextra -Wconversion)
 
 include(FetchContent)
+FetchContent_Declare(nlohmann_json
+    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+)
 FetchContent_Declare(googletest
     URL https://github.com/google/googletest/archive/refs/tags/v1.17.0.tar.gz
 )
-FetchContent_MakeAvailable(googletest)
+FetchContent_MakeAvailable(googletest nlohmann_json)
 add_executable(
   testserv EXCLUDE_FROM_ALL tests/test_trie.cpp tests/test_channel.cpp tests/test_msg_log.cpp
   tests/test_topic.cpp tests/test_protocol.cpp tests/test_protocol_deserialize.cpp
@@ -147,6 +162,10 @@ add_executable(test_subscriber_sender EXCLUDE_FROM_ALL tests/test_subscriber_sen
 target_compile_options(test_subscriber_sender PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_subscriber_sender PRIVATE subscriber_sender_core GTest::gtest_main)
 
+add_executable(test_command_handler EXCLUDE_FROM_ALL tests/test_command_handler.cpp)
+target_compile_options(test_command_handler PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(test_command_handler PRIVATE command_handler_core nlohmann_json::nlohmann_json GTest::gtest_main)
+
 
 enable_testing()
 include(GoogleTest)
@@ -159,3 +178,5 @@ gtest_discover_tests(test_topic_registry TEST_PREFIX "TopicRegistry." PROPERTIES
 gtest_discover_tests(test_subscriber_sender TEST_PREFIX "SubscriberSender." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_delivery TEST_PREFIX "Delivery." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_logger TEST_PREFIX "Logger." PROPERTIES TIMEOUT 10)
+
+gtest_discover_tests(test_command_handler TEST_PREFIX "CommandHandler." PROPERTIES TIMEOUT 10)
