@@ -6,12 +6,15 @@ import topic;
 import protocol;
 import validation;
 import hash_map;
+import logger;
+
 
 export class TopicRegistry{
 private:
+    Logger& logger;
 	std::unordered_map<std::string, Topic> topics;
 public:
-	TopicRegistry() = default;
+	TopicRegistry(Logger& logger):logger(logger) {};
 	TopicRegistry(const TopicRegistry&) = delete;
 	TopicRegistry &operator=(const TopicRegistry&)= delete;
 
@@ -20,7 +23,7 @@ public:
 			return 1;
 		if (topics.contains(std::string{topic_name}))
 			return 2;
-		topics.try_emplace(std::string{topic_name}, std::string{topic_name}, subs);
+		topics.try_emplace(std::string{topic_name}, std::string{topic_name}, subs, logger);
 		return 0;
 	}
 

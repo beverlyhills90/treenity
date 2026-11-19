@@ -5,6 +5,7 @@ import topic;
 import hash_map;
 import channel;
 import protocol;
+import logger;
 
 namespace {
 
@@ -36,13 +37,14 @@ auto drain(ByteChannel& channel) -> std::vector<Bytes>{
 }
 
 TEST(TopicUnsubscribe, UnsubscribedGetsNothing){
+	Logger logger{std::cerr};   // outlives the topic
 	HashMap<SubscriberCard> clients{};
 	auto a = std::make_shared<ByteChannel>();
 	auto control = std::make_shared<ByteChannel>();
 	ASSERT_TRUE(clients.insert("a", make_card("user.", a)));
 	ASSERT_TRUE(clients.insert("control", make_card("", control)));
 
-	Topic topic{"events", clients};
+	Topic topic{"events", clients, logger};
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "a", .prefix = "user."}));
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "control", .prefix = ""}));
 	ASSERT_TRUE(topic.send_command(Unsubscribe{.client_id = "a", .prefix = "user."}));
@@ -62,13 +64,14 @@ TEST(TopicUnsubscribe, UnsubscribedGetsNothing){
 }
 
 TEST(TopicUnsubscribe, OthersOnSamePrefixKeepReceiving){
+	Logger logger{std::cerr};   // outlives the topic
 	HashMap<SubscriberCard> clients{};
 	auto a = std::make_shared<ByteChannel>();
 	auto b = std::make_shared<ByteChannel>();
 	ASSERT_TRUE(clients.insert("a", make_card("user.", a)));
 	ASSERT_TRUE(clients.insert("b", make_card("user.", b)));
 
-	Topic topic{"events", clients};
+	Topic topic{"events", clients, logger};
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "a", .prefix = "user."}));
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "b", .prefix = "user."}));
 	ASSERT_TRUE(topic.send_command(Unsubscribe{.client_id = "a", .prefix = "user."}));
@@ -82,13 +85,14 @@ TEST(TopicUnsubscribe, OthersOnSamePrefixKeepReceiving){
 }
 
 TEST(TopicUnsubscribe, DeliveredBeforeUnsubscribeStays){
+	Logger logger{std::cerr};   // outlives the topic
 	HashMap<SubscriberCard> clients{};
 	auto a = std::make_shared<ByteChannel>();
 	auto control = std::make_shared<ByteChannel>();
 	ASSERT_TRUE(clients.insert("a", make_card("user.", a)));
 	ASSERT_TRUE(clients.insert("control", make_card("", control)));
 
-	Topic topic{"events", clients};
+	Topic topic{"events", clients, logger};
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "a", .prefix = "user."}));
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "control", .prefix = ""}));
 	ASSERT_TRUE(topic.send_command(Produce{.key = "user.1", .value = "before"}));
@@ -107,11 +111,12 @@ TEST(TopicUnsubscribe, DeliveredBeforeUnsubscribeStays){
 }
 
 TEST(TopicUnsubscribe, UnknownClientIsNoop){
+	Logger logger{std::cerr};   // outlives the topic
 	HashMap<SubscriberCard> clients{};
 	auto control = std::make_shared<ByteChannel>();
 	ASSERT_TRUE(clients.insert("control", make_card("", control)));
 
-	Topic topic{"events", clients};
+	Topic topic{"events", clients, logger};
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "control", .prefix = ""}));
 	// "ghost" is neither in the trie nor in the hashmap; "nope." is not even a path in the trie.
 	ASSERT_TRUE(topic.send_command(Unsubscribe{.client_id = "ghost", .prefix = ""}));
@@ -124,13 +129,14 @@ TEST(TopicUnsubscribe, UnknownClientIsNoop){
 }
 
 TEST(TopicUnsubscribe, UnsubscribeTwice){
+	Logger logger{std::cerr};   // outlives the topic
 	HashMap<SubscriberCard> clients{};
 	auto a = std::make_shared<ByteChannel>();
 	auto control = std::make_shared<ByteChannel>();
 	ASSERT_TRUE(clients.insert("a", make_card("user.", a)));
 	ASSERT_TRUE(clients.insert("control", make_card("", control)));
 
-	Topic topic{"events", clients};
+	Topic topic{"events", clients, logger};
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "a", .prefix = "user."}));
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "control", .prefix = ""}));
 	ASSERT_TRUE(topic.send_command(Unsubscribe{.client_id = "a", .prefix = "user."}));
@@ -151,13 +157,14 @@ TEST(TopicUnsubscribe, UnsubscribeTwice){
 }
 
 TEST(TopicUnsubscribe, ResubscribeAfterUnsubscribe){
+	Logger logger{std::cerr};   // outlives the topic
 	HashMap<SubscriberCard> clients{};
 	auto a = std::make_shared<ByteChannel>();
 	auto control = std::make_shared<ByteChannel>();
 	ASSERT_TRUE(clients.insert("a", make_card("user.", a)));
 	ASSERT_TRUE(clients.insert("control", make_card("", control)));
 
-	Topic topic{"events", clients};
+	Topic topic{"events", clients, logger};
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "a", .prefix = "user."}));
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "control", .prefix = ""}));
 	ASSERT_TRUE(topic.send_command(Unsubscribe{.client_id = "a", .prefix = "user."}));
@@ -182,13 +189,14 @@ TEST(TopicUnsubscribe, ResubscribeAfterUnsubscribe){
 }
 
 TEST(TopicUnsubscribe, SiblingPrefixSurvivesCleanup){
+	Logger logger{std::cerr};   // outlives the topic
 	HashMap<SubscriberCard> clients{};
 	auto a = std::make_shared<ByteChannel>();
 	auto b = std::make_shared<ByteChannel>();
 	ASSERT_TRUE(clients.insert("a", make_card("user.", a)));
 	ASSERT_TRUE(clients.insert("b", make_card("user.created", b)));
 
-	Topic topic{"events", clients};
+	Topic topic{"events", clients, logger};
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "a", .prefix = "user."}));
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "b", .prefix = "user.created"}));
 	// a sits on a node that is on b's path: removing a must not prune b's branch.
@@ -203,11 +211,12 @@ TEST(TopicUnsubscribe, SiblingPrefixSurvivesCleanup){
 }
 
 TEST(TopicUnsubscribe, WrongPrefixDoesNotUnsubscribe){
+	Logger logger{std::cerr};   // outlives the topic
 	HashMap<SubscriberCard> clients{};
 	auto a = std::make_shared<ByteChannel>();
 	ASSERT_TRUE(clients.insert("a", make_card("user.", a)));
 
-	Topic topic{"events", clients};
+	Topic topic{"events", clients, logger};
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "a", .prefix = "user."}));
 	// The prefix must be the one `a` subscribed with; any other one misses in the trie.
 	ASSERT_TRUE(topic.send_command(Unsubscribe{.client_id = "a", .prefix = "order."}));

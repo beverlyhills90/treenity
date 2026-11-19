@@ -5,6 +5,7 @@ import topic;
 import hash_map;
 import channel;
 import protocol;
+import logger;
 
 namespace {
 
@@ -28,13 +29,14 @@ auto msg_bytes(std::uint32_t offset, std::string key, std::string value) -> Byte
 }
 
 TEST(TopicDelivery, DeliversOnlyToMatchingPrefix){
+	Logger logger{std::cerr};   // outlives the topic
 	HashMap<SubscriberCard> clients{};
 	auto users = std::make_shared<ByteChannel>();
 	auto orders = std::make_shared<ByteChannel>();
 	ASSERT_TRUE(clients.insert("client0", make_card("user.", users)));
 	ASSERT_TRUE(clients.insert("client1", make_card("order.", orders)));
 
-	Topic topic{"events", clients};
+	Topic topic{"events", clients, logger};
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "client0", .prefix = "user."}));
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "client1", .prefix = "order."}));
 
@@ -51,13 +53,14 @@ TEST(TopicDelivery, DeliversOnlyToMatchingPrefix){
 }
 
 TEST(TopicDelivery, EveryMatchingSubscriberGetsTheFrame){
+	Logger logger{std::cerr};   // outlives the topic
 	HashMap<SubscriberCard> clients{};
 	auto narrow = std::make_shared<ByteChannel>();
 	auto wide = std::make_shared<ByteChannel>();
 	ASSERT_TRUE(clients.insert("narrow", make_card("user.created", narrow)));
 	ASSERT_TRUE(clients.insert("wide", make_card("", wide)));
 
-	Topic topic{"events", clients};
+	Topic topic{"events", clients, logger};
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "narrow", .prefix = "user.created"}));
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "wide", .prefix = ""}));
 	ASSERT_TRUE(topic.send_command(Produce{.key = "user.created", .value = "v"}));
@@ -72,11 +75,12 @@ TEST(TopicDelivery, EveryMatchingSubscriberGetsTheFrame){
 }
 
 TEST(TopicDelivery, OffsetsFollowTheJournal){
+	Logger logger{std::cerr};   // outlives the topic
 	HashMap<SubscriberCard> clients{};
 	auto channel = std::make_shared<ByteChannel>();
 	ASSERT_TRUE(clients.insert("client0", make_card("", channel)));
 
-	Topic topic{"events", clients};
+	Topic topic{"events", clients, logger};
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "client0", .prefix = ""}));
 	for (std::uint32_t i = 0; i < 3; i++){
 		ASSERT_TRUE(topic.send_command(Produce{.key = "k" + std::to_string(i), .value = "v"}));
@@ -89,13 +93,14 @@ TEST(TopicDelivery, OffsetsFollowTheJournal){
 }
 
 TEST(TopicDelivery, ClosedSubscriberDoesNotStopOthers){
+	Logger logger{std::cerr};   // outlives the topic
 	HashMap<SubscriberCard> clients{};
 	auto alive = std::make_shared<ByteChannel>();
 	auto dead = std::make_shared<ByteChannel>();
 	ASSERT_TRUE(clients.insert("alive", make_card("user.", alive)));
 	ASSERT_TRUE(clients.insert("dead", make_card("user.", dead)));
 
-	Topic topic{"events", clients};
+	Topic topic{"events", clients, logger};
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "alive", .prefix = "user."}));
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "dead", .prefix = "user."}));
 
@@ -113,11 +118,12 @@ TEST(TopicDelivery, ClosedSubscriberDoesNotStopOthers){
 }
 
 TEST(TopicDelivery, SubscriberWithoutCardIsSkipped){
+	Logger logger{std::cerr};   // outlives the topic
 	HashMap<SubscriberCard> clients{};
 	auto channel = std::make_shared<ByteChannel>();
 	ASSERT_TRUE(clients.insert("known", make_card("", channel)));
 
-	Topic topic{"events", clients};
+	Topic topic{"events", clients, logger};
 	// "ghost" is in the topic's trie but B has no card for it (already removed)
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "ghost", .prefix = ""}));
 	ASSERT_TRUE(topic.send_command(Subscribe{.client_id = "known", .prefix = ""}));
