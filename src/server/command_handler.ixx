@@ -192,6 +192,28 @@ private:
 		return std::nullopt;
 	}
 
+	std::optional<RESPONSE> handle_disconnect(const ServerCommand &command){
+		const auto dis_command = std::get<DISCONNECT>(command);
+		if(!validate_client_id(dis_command.client_id)){
+			//todo stdeer incorrect client name
+			return std::nullopt;
+		}
+		const auto client = client_map.find(dis_command.client_id);
+		if (!client.has_value()){
+			//todo stdeer client not found
+			return std::nullopt;
+		}
+		const auto active_sender = sender_map.find(dis_command.client_id);
+		if (!active_sender.has_value()){
+			//todo stderr client is not active to disconnect
+			return std::nullopt;
+		}
+		const auto topic = registry.find_topic(client->topic);
+		//delete subscriber from topic
+
+		return std::nullopt;
+	}
+
 	bool update_client_metadate(const SUBSCRIBE& subscribe_command){
 		auto const client_res = client_map.find(subscribe_command.client_id);
 		auto const sender = sender_map.find(subscribe_command.client_id);
@@ -255,6 +277,8 @@ public:
 			return handle_subscribe(command);
 		if (std::holds_alternative<COMMIT>(command))
 			return handle_commit(command);
+		if (std::holds_alternative<DISCONNECT>(command))
+			return handle_disconnect(command);
 		return std::nullopt;
 	}
 };

@@ -545,6 +545,24 @@ TEST_F(SubscribeHandlerTest, FailedSenderDoesNotLeaveOldPrefix){
 		<< "The rejected old-prefix subscription affected the new connection.";
 }
 
+TEST_F(SubscribeHandlerTest, DisconnectReleasesActiveIdAndPreservesMetadata){
+	const auto request = make_request();
+	const auto result = handler.handle(request);
+	ASSERT_TRUE(result.has_value());
+	ASSERT_EQ(result->status, 0);
+	const auto saved = clients.find(request.client_id);
+	ASSERT_TRUE(saved.has_value());
+	const DISCONNECT disconnect{
+		.reply_path = "",
+		.client_id = request.client_id
+	};
+
+	EXPECT_FALSE(handler.handle(disconnect).has_value());
+	EXPECT_FALSE(senders.find(request.client_id).has_value());
+	EXPECT_EQ(senders.get_size(), 0u);
+	expect_saved_metadata(*saved);
+}
+
 namespace {
 
 class CommitHandlerTest : public SubscribeHandlerTest{
