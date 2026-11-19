@@ -8,11 +8,11 @@ export struct Produce{
 };
 
 export struct Commit{};
-export struct Disconnect{};
+export struct Unsubscribe { std::string client_id; std::string prefix; };
 export struct Subscribe{
     std::string client_id; 
     std::string prefix; 
 };
 
-export using TopicCommand = std::variant<Produce,Subscribe>;
+export using TopicCommand = std::variant<Produce,Subscribe,Unsubscribe>;
 

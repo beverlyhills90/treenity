@@ -164,6 +164,10 @@ add_executable(test_delivery EXCLUDE_FROM_ALL tests/test_delivery.cpp)
 target_compile_options(test_delivery PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_delivery PRIVATE server_core GTest::gtest_main)
 
+add_executable(test_topic_unsubscribe EXCLUDE_FROM_ALL tests/test_topic_unsubscribe.cpp)
+target_compile_options(test_topic_unsubscribe PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(test_topic_unsubscribe PRIVATE server_core GTest::gtest_main)
+
 add_executable(test_logger EXCLUDE_FROM_ALL tests/test_logger.cpp)
 target_compile_options(test_logger PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_logger PRIVATE logger_core GTest::gtest_main)
@@ -191,6 +195,7 @@ gtest_discover_tests(test_frame_dispatcher TEST_PREFIX "FrameDispatcher." PROPER
 gtest_discover_tests(test_topic_registry TEST_PREFIX "TopicRegistry." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_subscriber_sender TEST_PREFIX "SubscriberSender." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_delivery TEST_PREFIX "Delivery." PROPERTIES TIMEOUT 10)
+gtest_discover_tests(test_topic_unsubscribe TEST_PREFIX "Unsubscribe." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_logger TEST_PREFIX "Logger." PROPERTIES TIMEOUT 10)
 
 gtest_discover_tests(test_command_handler TEST_PREFIX "CommandHandler." PROPERTIES TIMEOUT 10)

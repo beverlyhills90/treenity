@@ -55,6 +55,9 @@ export class Topic {
                 else if (auto *c = std::get_if<Subscribe>(&(*comm))) {
                     trie.insert(c->prefix,c->client_id);
                 }
+                else if(auto *c = std::get_if<Unsubscribe>(&(*comm))){
+                    trie.remove(c->prefix, c->client_id);
+                }
             }
         }
     public:
