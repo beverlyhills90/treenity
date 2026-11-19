@@ -544,3 +544,139 @@ TEST_F(SubscribeHandlerTest, FailedSenderDoesNotLeaveOldPrefix){
 	EXPECT_EQ(received, expected)
 		<< "The rejected old-prefix subscription affected the new connection.";
 }
+
+namespace {
+
+class CommitHandlerTest : public SubscribeHandlerTest{
+protected:
+	void start_subscription(const std::string& client_id, std::uint32_t offset){
+		auto command = make_request();
+		command.client_id = client_id;
+		command.has_offset = 1;
+		command.offset = offset;
+		const auto response = handler.handle(command);
+		ASSERT_TRUE(response.has_value());
+		ASSERT_EQ(response->status, 0);
+		ASSERT_TRUE(clients.find(client_id).has_value());
+		ASSERT_TRUE(senders.find(client_id).has_value());
+	}
+
+	void expect_card(const std::string& client_id, const SubscriberCard& expected){
+		const auto card = clients.find(client_id);
+		ASSERT_TRUE(card.has_value());
+		EXPECT_EQ(card->topic, expected.topic);
+		EXPECT_EQ(card->offset, expected.offset);
+		EXPECT_EQ(card->prefix, expected.prefix);
+		EXPECT_EQ(card->ipc_path, expected.ipc_path);
+		EXPECT_EQ(card->channel, expected.channel);
+	}
+};
+
+}
+
+TEST_F(CommitHandlerTest, UpdatesOnlyOffsetOfActiveClientWithoutResponse){
+	ASSERT_NO_FATAL_FAILURE(start_subscription("client0", 7));
+	const auto saved = clients.find("client0");
+	ASSERT_TRUE(saved.has_value());
+	const auto original_sender = senders.find("client0");
+	ASSERT_TRUE(original_sender.has_value());
+	const COMMIT command{
+		.reply_path = "",
+		.client_id = "client0",
+		.next_offset = 8
+	};
+
+	EXPECT_FALSE(handler.handle(command).has_value());
+	auto expected = *saved;
+	expected.offset = 8;
+	expect_card("client0", expected);
+	EXPECT_EQ(clients.get_size(), 1u);
+	EXPECT_EQ(senders.get_size(), 1u);
+	const auto current_sender = senders.find("client0");
+	ASSERT_TRUE(current_sender.has_value());
+	EXPECT_EQ(*current_sender, *original_sender);
+}
+
+TEST_F(CommitHandlerTest, UnknownClientIsNotCreated){
+	const COMMIT command{
+		.reply_path = "",
+		.client_id = "unknown",
+		.next_offset = 8
+	};
+
+	EXPECT_FALSE(handler.handle(command).has_value());
+	EXPECT_FALSE(clients.find(command.client_id).has_value());
+	expect_no_subscription();
+}
+
+TEST_F(CommitHandlerTest, InactiveClientKeepsSavedMetadata){
+	const auto saved = saved_card();
+	ASSERT_TRUE(clients.insert("client0", saved));
+	const COMMIT command{
+		.reply_path = "",
+		.client_id = "client0",
+		.next_offset = 8
+	};
+
+	EXPECT_FALSE(handler.handle(command).has_value());
+	expect_saved_metadata(saved);
+	EXPECT_EQ(senders.get_size(), 0u);
+}
+
+TEST_F(CommitHandlerTest, InvalidClientIdDoesNotChangeExistingSubscription){
+	ASSERT_NO_FATAL_FAILURE(start_subscription("client0", 7));
+	const auto saved = clients.find("client0");
+	ASSERT_TRUE(saved.has_value());
+	const COMMIT command{
+		.reply_path = "",
+		.client_id = "bad id",
+		.next_offset = 8
+	};
+
+	EXPECT_FALSE(handler.handle(command).has_value());
+	EXPECT_FALSE(clients.find(command.client_id).has_value());
+	expect_saved_metadata(*saved);
+	EXPECT_EQ(senders.get_size(), 1u);
+}
+
+TEST_F(CommitHandlerTest, UpdatesOnlyTheRequestedClient){
+	ASSERT_NO_FATAL_FAILURE(start_subscription("client0", 7));
+	ASSERT_NO_FATAL_FAILURE(start_subscription("client1", 20));
+	const auto first = clients.find("client0");
+	const auto second = clients.find("client1");
+	ASSERT_TRUE(first.has_value());
+	ASSERT_TRUE(second.has_value());
+	const COMMIT command{
+		.reply_path = "",
+		.client_id = "client0",
+		.next_offset = 8
+	};
+
+	EXPECT_FALSE(handler.handle(command).has_value());
+	auto expected = *first;
+	expected.offset = 8;
+	expect_card("client0", expected);
+	expect_card("client1", *second);
+	EXPECT_EQ(clients.get_size(), 2u);
+	EXPECT_EQ(senders.get_size(), 2u);
+}
+
+TEST_F(CommitHandlerTest, RepeatedCommitKeepsTheSameNextOffset){
+	ASSERT_NO_FATAL_FAILURE(start_subscription("client0", 7));
+	const auto saved = clients.find("client0");
+	ASSERT_TRUE(saved.has_value());
+	const COMMIT command{
+		.reply_path = "",
+		.client_id = "client0",
+		.next_offset = 8
+	};
+
+	EXPECT_FALSE(handler.handle(command).has_value());
+	auto expected = *saved;
+	expected.offset = 8;
+	expect_card("client0", expected);
+	EXPECT_FALSE(handler.handle(command).has_value());
+	expect_card("client0", expected);
+	EXPECT_EQ(clients.get_size(), 1u);
+	EXPECT_EQ(senders.get_size(), 1u);
+}
