@@ -2,9 +2,9 @@ module;
 #include <atomic>
 #include <cerrno>
 #include <signal.h>
-import std;
 
 export module sigint_handler;
+import std;
 
 std::atomic_bool  stop_requested{false};
 static_assert(std::atomic<bool>::is_always_lock_free);
@@ -17,7 +17,7 @@ export bool sigint_stop_requested() noexcept {
 	return stop_requested.load();
 }
 
-export int define_sigint_behavior() {
+export auto define_sigint_behavior() -> std::expected<void, std::error_code>{
 	struct sigaction action{};
 	action.sa_handler = handle_interrupt;
 	sigemptyset(&action.sa_mask);
@@ -27,14 +27,12 @@ export int define_sigint_behavior() {
 		auto error = std::error_code{
 			errno, std::generic_category()
 		};
-		//TODO loger
-		std::println(std::cerr, "sigaction: {}", error.message());
-		return 0;
+		return std::unexpected(error);
 	}
-	return 1;
+	return {};
 }
 
-export auto ignore_sigpipe() -> int
+export auto ignore_sigpipe() -> std::expected<void, std::error_code>
 {
    	struct sigaction action{};
 	action.sa_handler = SIG_IGN;
@@ -45,9 +43,7 @@ export auto ignore_sigpipe() -> int
 		auto error = std::error_code{
 			errno, std::generic_category()
 		};
-        //TODO logger
-		std::println(std::cerr, "sigaction(SIGPIPE): {}", error.message());
-		return 0;
+		return std::unexpected(error);
 	}
-	return 1;
+	return {};
 }

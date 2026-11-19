@@ -10,6 +10,7 @@ import topic_registry;
 import hash_map;
 import subscriber_sender;
 import fifo;
+import logger;
 
 using namespace std::string_literals;
 
@@ -19,10 +20,11 @@ const CREATE create_request{
 };
 
 TEST(COMMAND_HANDLER, CreateTest){
-	TopicRegistry registry;
+	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map};
+	ServerRequestHandler handler{registry, client_map, sender_map, logger};
 	auto res = handler.handle(create_request);
 	ASSERT_TRUE(res.has_value());
 	const RESPONSE pos_responce {
@@ -57,10 +59,11 @@ TEST(COMMAND_HANDLER, CreateTest){
 }
 
 TEST(COMMAND_HANDLER, ExtraCreateTests){
-	TopicRegistry registry;
+	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map};
+	ServerRequestHandler handler{registry, client_map, sender_map, logger};
 	CREATE empty_path{
 		.reply_path = "",
 		.topic = "test"
@@ -77,10 +80,11 @@ TEST(COMMAND_HANDLER, ExtraCreateTests){
 }
 
 TEST(COMMAND_HANDLER, ListTest){
-	TopicRegistry registry;
+	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map};
+	ServerRequestHandler handler{registry, client_map, sender_map, logger};
 	LIST command{
 		.reply_path = "test_path"
 	};
@@ -96,10 +100,11 @@ TEST(COMMAND_HANDLER, ListTest){
 
 
 TEST(COMMAND_HANDLER, InfoTest){
-	TopicRegistry registry;
+	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map};
+	ServerRequestHandler handler{registry, client_map, sender_map, logger};
 	INFO command{
 		.reply_path = "test_path",
 		.client_id = "test_id"
@@ -131,10 +136,11 @@ TEST(COMMAND_HANDLER, InfoTest){
 
 
 TEST(COMMAND_HANDLER, ProduceOpenTest){
-	TopicRegistry registry;
+	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map};
+	ServerRequestHandler handler{registry, client_map, sender_map, logger};
 	PRODUCE_OPEN command{
 		.reply_path = "test_path",
 		.topic = "events"
@@ -164,10 +170,11 @@ TEST(COMMAND_HANDLER, ProduceOpenTest){
 
 
 TEST(COMMAND_HANDLER, ProduceTest){
-	TopicRegistry registry;
+	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map};
+	ServerRequestHandler handler{registry, client_map, sender_map, logger};
 	PRODUCE produce_commmand {
 		.reply_path = "test_path",
 		.topic = "events",
@@ -198,10 +205,11 @@ TEST(COMMAND_HANDLER, ProduceTest){
 }
 
 TEST(COMMAND_HANDLER, ListRejectsInvalidReplyPath){
-	TopicRegistry registry;
+	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map};
+	ServerRequestHandler handler{registry, client_map, sender_map, logger};
 	const LIST command{
 		.reply_path = ""
 	};
@@ -210,10 +218,11 @@ TEST(COMMAND_HANDLER, ListRejectsInvalidReplyPath){
 }
 
 TEST(COMMAND_HANDLER, InfoRejectsInvalidReplyPath){
-	TopicRegistry registry;
+	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map};
+	ServerRequestHandler handler{registry, client_map, sender_map, logger};
 	const INFO command{
 		.reply_path = "",
 		.client_id = "test_id"
@@ -223,10 +232,11 @@ TEST(COMMAND_HANDLER, InfoRejectsInvalidReplyPath){
 }
 
 TEST(COMMAND_HANDLER, ProduceOpenRejectsInvalidReplyPath){
-	TopicRegistry registry;
+	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map};
+	ServerRequestHandler handler{registry, client_map, sender_map, logger};
 	const PRODUCE_OPEN command{
 		.reply_path = "",
 		.topic = "events"
@@ -236,10 +246,11 @@ TEST(COMMAND_HANDLER, ProduceOpenRejectsInvalidReplyPath){
 }
 
 TEST(COMMAND_HANDLER, ProduceRejectsInvalidReplyPath){
-	TopicRegistry registry;
+	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map};
+	ServerRequestHandler handler{registry, client_map, sender_map, logger};
 	const PRODUCE command{
 		.reply_path = "",
 		.topic = "events",
@@ -268,12 +279,14 @@ class SubscribeHandlerTest : public testing::Test{
 protected:
 	// Reverse destruction order keeps the reader and client map alive until
 	// the topic and Sender workers have finished, then removes the directory.
+	// The logger is destroyed last: Senders and the handler hold references to it.
+	Logger logger{std::cerr};
 	SubscribeTestDirectory directory;
 	Fifo reader{{.read = true, .owner = true}};
 	HashMap<SubscriberCard> clients;
 	HashMap<std::shared_ptr<Sender>> senders;
-	TopicRegistry registry;
-	ServerRequestHandler handler{registry, clients, senders};
+	TopicRegistry registry{logger};
+	ServerRequestHandler handler{registry, clients, senders, logger};
 	std::string fifo_path;
 
 	void SetUp() override{

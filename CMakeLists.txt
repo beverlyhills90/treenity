@@ -6,19 +6,27 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_MODULE_STD ON)
+# thread-safe channel used by topics, Senders, the Sender owner and the logger
+add_library(channel_core)
+target_sources(channel_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/server/channels/cond_mx_channel.ixx
+)
+target_compile_options(channel_core PRIVATE -Wall -Wextra -Wconversion)
+
 add_library(server_core)
 target_sources(server_core
     PUBLIC
     FILE_SET CXX_MODULES FILES
     src/server/trie.ixx
-    src/server/channels/cond_mx_channel.ixx
     src/server/msg_log.ixx
     src/server/commands.ixx
     src/server/topic.ixx
 )
 target_compile_options(server_core PRIVATE -Wall -Wextra -Wconversion)
 # topic delivery looks subscribers up in the hashmap and builds MSG frames
-target_link_libraries(server_core PUBLIC hashmap_core common_core)
+target_link_libraries(server_core PUBLIC hashmap_core common_core channel_core logger_core)
 
 # code shared by server and client (protocol frames)
 add_library(common_core)
@@ -56,7 +64,7 @@ target_sources(logger_core
     src/logger/logger.ixx
 )
 target_compile_options(logger_core PRIVATE -Wall -Wextra -Wconversion)
-target_link_libraries(logger_core PUBLIC server_core)
+target_link_libraries(logger_core PUBLIC channel_core)
 
 add_library(command_handler_core)
 target_sources(command_handler_core

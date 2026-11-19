@@ -7,6 +7,7 @@ import msgs;
 import channel;
 import hash_map;
 import protocol;
+import logger;
 
 export struct SubscriberCard {
 	std::string topic;
@@ -21,6 +22,7 @@ export class Topic {
         Trie trie;
         std::string name;
         std::shared_ptr<msg::Journal> msg_journal_shared;
+        Logger& logger;
         chan::Channel<TopicCommand> com_ch;
         HashMap<SubscriberCard>& subscribers;
         std::jthread worker_thread;
@@ -34,8 +36,7 @@ export class Topic {
                 if (auto *c = std::get_if<Produce>(&(*comm))){
                     auto offset = msg_journal_shared->add(c->key,c->value);
                     if(!offset){
-                        //TODO logger
-                        std::println(std::cerr, "Topic {}: is full, all messages would be rejected",name);
+                        logger.log(Level::Warn, std::format("Topic {}", name), "journal is full, new messages are rejected");
                         continue;
                     }
                     auto subs = trie.get(c->key);
@@ -61,7 +62,7 @@ export class Topic {
             }
         }
     public:
-        Topic(std::string_view topic_name,HashMap<SubscriberCard>& subs_data): name(topic_name),com_ch(), subscribers(subs_data){
+        Topic(std::string_view topic_name,HashMap<SubscriberCard>& subs_data,Logger& logger): name(topic_name), logger(logger), com_ch(), subscribers(subs_data){
             msg_journal_shared = std::make_shared<msg::Journal>();
             worker_thread = std::jthread([this](){
                 run();

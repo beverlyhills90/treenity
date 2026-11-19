@@ -9,6 +9,7 @@ import protocol;
 import hash_map;
 import validation;
 import subscriber_sender;
+import logger;
 
 
 using ServerCommand = std::variant<CREATE,LIST,PRODUCE_OPEN,
@@ -21,6 +22,7 @@ private:
 	TopicRegistry &registry;
 	HashMap<SubscriberCard>& client_map;
 	HashMap<std::shared_ptr<Sender>>& sender_map;
+	Logger& logger;
 
 	RESPONSE create_response(std::uint8_t request_type, std::uint8_t status, std::string text){
 		const RESPONSE response{
@@ -36,8 +38,7 @@ private:
 		const auto& create = std::get<CREATE>(command);
 
 		if (!validate_fifo_path(create.reply_path)){
-			//print todo log
-			std::println(std::cerr, "Invalid reply FIFO path.");
+			logger.log(Level::Warn, "Command handler", std::format("Invalid reply FIFO path {:?}", create.reply_path));
 			return std::nullopt;
 		}
 
@@ -56,8 +57,7 @@ private:
 		const auto& list_command = std::get<LIST>(command);
 
 		if (!validate_fifo_path(list_command.reply_path)){
-			//print todo log
-			std::println(std::cerr, "Invalid reply FIFO path.");
+			logger.log(Level::Warn, "Command handler", std::format("Invalid reply FIFO path {:?}", list_command.reply_path));
 			return std::nullopt;
 		}
 
@@ -72,8 +72,7 @@ private:
 	std::optional<RESPONSE> handle_info(const ServerCommand &command){
 		const auto &info_command = std::get<INFO>(command);
 		if (!validate_fifo_path(info_command.reply_path)){
-			//print todo log
-			std::println(std::cerr, "Invalid reply FIFO path.");
+		    logger.log(Level::Warn, "Command handler", std::format("Invalid reply FIFO path {:?}", info_command.reply_path));
 			return std::nullopt;
 		}
 		if (!validate_client_id(info_command.client_id)){
@@ -97,8 +96,7 @@ private:
 	std::optional<RESPONSE> handle_produce_o(const ServerCommand &command){
 		const auto& produce_o_command = std::get<PRODUCE_OPEN>(command);
 		if (!validate_fifo_path(produce_o_command.reply_path)){
-			//print todo log
-			std::println(std::cerr, "Invalid reply FIFO path.");
+            logger.log(Level::Warn, "Command handler", std::format("Invalid reply FIFO path {:?}", produce_o_command.reply_path));
 			return std::nullopt;
 		}
 		if (!validate_topic_name(produce_o_command.topic))
@@ -113,8 +111,7 @@ private:
 	std::optional<RESPONSE> handle_produce(const ServerCommand &command){
 		const auto& produce_command = std::get<PRODUCE>(command);
 		if (!validate_fifo_path(produce_command.reply_path)){
-			//print todo log
-			std::println(std::cerr, "Invalid reply FIFO path.");
+		    logger.log(Level::Warn, "Command handler", std::format("Invalid reply FIFO path {:?}", produce_command.reply_path));
 			return std::nullopt;
 		}
 		if (!validate_topic_name(produce_command.topic))
@@ -135,8 +132,7 @@ private:
 	std::optional<RESPONSE> handle_subscribe(const ServerCommand &command){
 		const auto& subscribe_command = std::get<SUBSCRIBE>(command);
 		if (!validate_fifo_path(subscribe_command.reply_path)){
-			//print todo log
-			std::println(std::cerr, "Invalid reply FIFO path.");
+		    logger.log(Level::Warn, "Command handler", std::format("Invalid reply FIFO path {:?}", subscribe_command.reply_path));
 			return std::nullopt;
 		}
 		if (!validate_topic_name(subscribe_command.topic))
@@ -151,9 +147,9 @@ private:
 		if(is_active.has_value())
 			return create_response(SUBSCRIBE::type, 2, "Client has an active subscribe.");
 
-		auto created = Sender::create(subscribe_command.reply_path);
+		auto created = Sender::create(subscribe_command.reply_path,logger);
 		if(!created.has_value()){
-			//error for sender failure
+            logger.log(Level::Error, "Command handler", std::format("Sender for {:?} can not be created: {}", subscribe_command.reply_path, created.error().message()));
 			return std::nullopt;
 		}
 
@@ -173,17 +169,17 @@ private:
 	std::optional<RESPONSE> handle_commit(const ServerCommand &command){
 		const auto commit_command = std::get<COMMIT>(command);
 		if(!validate_client_id(commit_command.client_id)){
-			//to do stderr
+			logger.log(Level::Warn, "Command handler", std::format("Invalid client id {:?}, offset not updated", commit_command.client_id));
 			return std::nullopt;
 		}
 		auto client_search = client_map.find(commit_command.client_id);
 		if (!client_search.has_value()){
-			//todo stderr client doesnt exists data wasnt updated
+			logger.log(Level::Warn, "Command handler", std::format("Client {:?} does not exist, offset not updated", commit_command.client_id));
 			return std::nullopt;
 		}
 		const auto is_active = sender_map.find(commit_command.client_id);
 		if(!is_active.has_value()){
-			//todo stdeer client is not active data wasnt updated
+			logger.log(Level::Warn, "Command handler", std::format("Client {:?} is not active, offset not updated", commit_command.client_id));
 			return std::nullopt;
 		}
 		client_search->offset = commit_command.next_offset;
@@ -195,22 +191,22 @@ private:
 	std::optional<RESPONSE> handle_disconnect(const ServerCommand &command){
 		const auto dis_command = std::get<DISCONNECT>(command);
 		if(!validate_client_id(dis_command.client_id)){
-			//todo stdeer incorrect client name
+			logger.log(Level::Warn, "Command handler", std::format("Invalid client id {:?}", dis_command.client_id));
 			return std::nullopt;
 		}
 		const auto client = client_map.find(dis_command.client_id);
 		if (!client.has_value()){
-			//todo stdeer client not found
+			logger.log(Level::Warn, "Command handler", std::format("Client {:?} not found", dis_command.client_id));
 			return std::nullopt;
 		}
 		const auto active_sender = sender_map.find(dis_command.client_id);
 		if (!active_sender.has_value()){
-			//todo stderr client is not active to disconnect
+			logger.log(Level::Warn, "Command handler", std::format("Client {:?} is not active, nothing to disconnect", dis_command.client_id));
 			return std::nullopt;
 		}
 		const auto topic = registry.find_topic(client->topic);
 		//delete subscriber from topic
-
+		
 		return std::nullopt;
 	}
 
@@ -256,10 +252,11 @@ private:
 	}
 
 public:
-	ServerRequestHandler(TopicRegistry &topic_registry, HashMap<SubscriberCard> &client_map, HashMap<std::shared_ptr<Sender>> &sender_map):
+	ServerRequestHandler(TopicRegistry &topic_registry, HashMap<SubscriberCard> &client_map, HashMap<std::shared_ptr<Sender>> &sender_map,Logger& logger):
 	registry(topic_registry),
 	client_map(client_map),
-	sender_map(sender_map)
+	sender_map(sender_map),
+	logger(logger)
 	{}
 
 	std::optional<RESPONSE> handle(const ServerCommand &command){

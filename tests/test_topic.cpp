@@ -4,13 +4,15 @@ import std;
 import topic;
 import msgs;
 import hash_map;
+import logger;
 
 
 TEST(TestSingleTopic,CreateDeleteOk){
     std::shared_ptr<msg::Journal> j;
     {
+        Logger logger{std::cerr};
         HashMap<SubscriberCard> clients{};
-        auto topic = Topic("test", clients);
+        auto topic = Topic("test", clients, logger);
         j = topic.get_journalptr();
     }
     EXPECT_EQ(j->next_offset(),0);
@@ -23,8 +25,9 @@ const auto delete_froz = msg::Message{"user.delete", R"({"user":"froz","age":24}
 TEST(TestSingleTopic,Send3Commands){
     std::shared_ptr<msg::Journal> j;
     {
+        Logger logger{std::cerr};
         HashMap<SubscriberCard> clients{};
-        auto topic = Topic("test", clients);
+        auto topic = Topic("test", clients, logger);
         j = topic.get_journalptr();
         topic.send_command(TopicCommand{Produce{"user.create", R"({"user":"reach","age":25})"}});
         topic.send_command(TopicCommand{Produce{"user.update", R"({"user":"norminet","age":42})"}});
@@ -37,8 +40,9 @@ TEST(TestSingleTopic,Send3Commands){
 TEST(TestSingleTopic,SendCommandAfterStop){
     std::shared_ptr<msg::Journal> j;
     {
+        Logger logger{std::cerr};
         HashMap<SubscriberCard> clients{};
-        auto topic = Topic("test", clients);
+        auto topic = Topic("test", clients, logger);
         j = topic.get_journalptr();
         topic.send_command(TopicCommand{Produce{"user.create", R"({"user":"reach","age":25})"}});
         auto sended = topic.send_command(TopicCommand{Produce{"user.update", R"({"user":"norminet","age":42})"}});
@@ -54,8 +58,9 @@ TEST(TestSingleTopic,SendCommandAfterStop){
 
 TEST(TestSingleTopic,StopTwice){
     {
+        Logger logger{std::cerr};
         HashMap<SubscriberCard> clients{};
-        auto topic = Topic("test", clients);
+        auto topic = Topic("test", clients, logger);
         topic.stop();
         topic.stop();
     }   
