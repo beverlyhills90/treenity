@@ -51,6 +51,8 @@ export class Logger{
         
         auto stop(){
             ch.close();
+            if(working_thread.joinable())
+                working_thread.join();
         }
         ~Logger(){
             stop();
