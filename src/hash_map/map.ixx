@@ -111,4 +111,14 @@ public:
         entry->value = data;
         return true;
 	}
+
+	bool remove(const std::string& key){
+	    std::unique_lock lock(mx);
+		std::uint64_t index = fnv1a64(key);
+		index %= capacity;
+		if (!buckets[index].remove_entry(key))
+			return false;
+		size--;
+		return true;
+	}
 };

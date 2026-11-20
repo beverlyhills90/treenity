@@ -379,3 +379,119 @@ TEST(HashMapTest, ConcurrentFindDuringInsert){
 		EXPECT_EQ(res->offset, i);
 	}
 }
+
+static ClientMetadata with_offset(std::uint32_t offset){
+	ClientMetadata metadata{};
+	metadata.offset = offset;
+	return metadata;
+}
+
+TEST(BucketTest, RemoveExistingEntry){
+	Bucket<ClientMetadata> bucket{};
+	bucket.insert_entry("a", with_offset(1));
+	EXPECT_TRUE(bucket.remove_entry("a"));
+	EXPECT_EQ(bucket.find_entry("a"), nullptr);
+	EXPECT_EQ(bucket.get_size(), 0u);
+}
+
+TEST(BucketTest, RemoveMissingEntryReturnsFalse){
+	Bucket<ClientMetadata> bucket{};
+	EXPECT_FALSE(bucket.remove_entry("a"));
+	bucket.insert_entry("a", ClientMetadata{});
+	EXPECT_FALSE(bucket.remove_entry("b"));
+	EXPECT_EQ(bucket.get_size(), 1u);
+	EXPECT_NE(bucket.find_entry("a"), nullptr);
+}
+
+// Removing from the middle must not leave a hole: find stops at the first empty entry.
+TEST(BucketTest, RemoveFromMiddleKeepsOtherEntriesFindable){
+	Bucket<ClientMetadata> bucket{};
+	constexpr std::uint32_t clients_num = 6;
+	for (std::uint32_t i = 0; i < clients_num; i++)
+		bucket.insert_entry("client" + std::to_string(i), with_offset(i));
+
+	EXPECT_TRUE(bucket.remove_entry("client2"));
+	EXPECT_EQ(bucket.get_size(), clients_num - 1);
+	EXPECT_EQ(bucket.find_entry("client2"), nullptr);
+	for (std::uint32_t i = 0; i < clients_num; i++){
+		if (i == 2)
+			continue;
+		auto* res = bucket.find_entry("client" + std::to_string(i));
+		ASSERT_NE(res, nullptr) << "client" << i;
+		EXPECT_EQ(res->value.offset, i);
+	}
+}
+
+TEST(BucketTest, RemoveThenInsertSameKeyDoesNotDuplicate){
+	Bucket<ClientMetadata> bucket{};
+	bucket.insert_entry("a", with_offset(1));
+	bucket.insert_entry("b", with_offset(2));
+	bucket.insert_entry("c", with_offset(3));
+	EXPECT_TRUE(bucket.remove_entry("b"));
+
+	EXPECT_FALSE(bucket.insert_entry("c", with_offset(30)));
+	EXPECT_TRUE(bucket.insert_entry("b", with_offset(20)));
+	EXPECT_EQ(bucket.get_size(), 3u);
+	EXPECT_EQ(bucket.find_entry("b")->value.offset, 20u);
+	EXPECT_EQ(bucket.find_entry("c")->value.offset, 3u);
+}
+
+TEST(HashMap, RemoveExistingKey){
+	HashMap<ClientMetadata> hash_map{};
+	hash_map.insert("a", ClientMetadata{});
+	hash_map.insert("b", ClientMetadata{});
+	EXPECT_TRUE(hash_map.remove("a"));
+	EXPECT_FALSE(hash_map.find("a").has_value());
+	EXPECT_TRUE(hash_map.find("b").has_value());
+	EXPECT_EQ(hash_map.get_size(), 1u);
+}
+
+TEST(HashMap, RemoveMissingKeyReturnsFalse){
+	HashMap<ClientMetadata> hash_map{};
+	EXPECT_FALSE(hash_map.remove("a"));
+	hash_map.insert("a", ClientMetadata{});
+	EXPECT_FALSE(hash_map.remove("b"));
+	EXPECT_EQ(hash_map.get_size(), 1u);
+	EXPECT_TRUE(hash_map.remove("a"));
+	EXPECT_FALSE(hash_map.remove("a"));
+	EXPECT_EQ(hash_map.get_size(), 0u);
+}
+
+TEST(HashMap, RemoveThenInsertSameKey){
+	HashMap<ClientMetadata> hash_map{};
+	hash_map.insert("a", with_offset(1));
+	EXPECT_TRUE(hash_map.remove("a"));
+	EXPECT_TRUE(hash_map.insert("a", with_offset(2)));
+	auto res = hash_map.find("a");
+	ASSERT_TRUE(res.has_value());
+	EXPECT_EQ(res->offset, 2u);
+	EXPECT_EQ(hash_map.get_size(), 1u);
+}
+
+// Enough keys for several entries per bucket; then grow the map past expand_map.
+TEST(HashMap, RemoveManyKeepsTheRestAcrossExpand){
+	HashMap<ClientMetadata> hash_map{};
+	constexpr std::uint32_t first_batch = 40;
+	for (std::uint32_t i = 0; i < first_batch; i++)
+		ASSERT_TRUE(hash_map.insert("client" + std::to_string(i), with_offset(i)));
+
+	for (std::uint32_t i = 0; i < first_batch; i += 3)
+		EXPECT_TRUE(hash_map.remove("client" + std::to_string(i))) << "client" << i;
+
+	constexpr std::uint32_t total = 200;
+	for (std::uint32_t i = first_batch; i < total; i++)
+		ASSERT_TRUE(hash_map.insert("client" + std::to_string(i), with_offset(i)));
+
+	std::uint32_t expected_size = 0;
+	for (std::uint32_t i = 0; i < total; i++){
+		const auto res = hash_map.find("client" + std::to_string(i));
+		if (i < first_batch && i % 3 == 0){
+			EXPECT_FALSE(res.has_value()) << "client" << i;
+			continue;
+		}
+		ASSERT_TRUE(res.has_value()) << "client" << i;
+		EXPECT_EQ(res->offset, i);
+		expected_size++;
+	}
+	EXPECT_EQ(hash_map.get_size(), expected_size);
+}
