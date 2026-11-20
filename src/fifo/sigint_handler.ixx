@@ -38,7 +38,7 @@ export auto ignore_sigpipe() -> std::expected<void, std::error_code>
 	action.sa_handler = SIG_IGN;
 	sigemptyset(&action.sa_mask);
 	action.sa_flags = 0;
-   
+
 	if (sigaction(SIGPIPE, &action, nullptr) == -1) {
 		auto error = std::error_code{
 			errno, std::generic_category()
