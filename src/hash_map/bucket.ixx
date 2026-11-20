@@ -81,6 +81,20 @@ public:
 		return nullptr;
 	}
 
+	auto remove_entry(const std::string& key) -> bool{
+		for (std::uint32_t i = 0; i < size; i++){
+			if (entries[i].key == key){
+				const std::uint32_t last = size - 1;
+				if (i != last)
+					entries[i] = std::move(entries[last]);
+				entries[last] = Entry<V>{};
+				size--;
+				return true;
+			}
+		}
+		return false;
+	}
+
 	const std::uint32_t& get_size(){
 		return size;
 	}
@@ -88,4 +102,5 @@ public:
 	const std::unique_ptr<Entry<V>[]>& get_entries(){
 		return entries;
 	}
+	
 };
