@@ -43,3 +43,5 @@ export std::optional<Frame> frame_dispatcher(const std::span<std::byte> raw_comm
     auto result = decoder(raw_command);
     return result;
 }
+
+
