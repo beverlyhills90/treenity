@@ -11,6 +11,7 @@ import hash_map;
 import subscriber_sender;
 import fifo;
 import logger;
+import sender_owner;
 
 using namespace std::string_literals;
 
@@ -20,11 +21,11 @@ const CREATE create_request{
 };
 
 TEST(COMMAND_HANDLER, CreateTest){
-	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
-	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map, logger};
+	SenderOwner senders;
+	ServerRequestHandler handler{registry, client_map, senders, logger};
 	auto res = handler.handle(create_request);
 	ASSERT_TRUE(res.has_value());
 	const RESPONSE pos_responce {
@@ -59,11 +60,11 @@ TEST(COMMAND_HANDLER, CreateTest){
 }
 
 TEST(COMMAND_HANDLER, ExtraCreateTests){
-	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
-	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map, logger};
+	SenderOwner senders;
+	ServerRequestHandler handler{registry, client_map, senders, logger};
 	CREATE empty_path{
 		.reply_path = "",
 		.topic = "test"
@@ -80,11 +81,11 @@ TEST(COMMAND_HANDLER, ExtraCreateTests){
 }
 
 TEST(COMMAND_HANDLER, ListTest){
-	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
-	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map, logger};
+	SenderOwner senders;
+	ServerRequestHandler handler{registry, client_map, senders, logger};
 	LIST command{
 		.reply_path = "test_path"
 	};
@@ -100,11 +101,11 @@ TEST(COMMAND_HANDLER, ListTest){
 
 
 TEST(COMMAND_HANDLER, InfoTest){
-	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
-	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map, logger};
+	SenderOwner senders;
+	ServerRequestHandler handler{registry, client_map, senders, logger};
 	INFO command{
 		.reply_path = "test_path",
 		.client_id = "test_id"
@@ -136,11 +137,11 @@ TEST(COMMAND_HANDLER, InfoTest){
 
 
 TEST(COMMAND_HANDLER, ProduceOpenTest){
-	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
-	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map, logger};
+	SenderOwner senders;
+	ServerRequestHandler handler{registry, client_map, senders, logger};
 	PRODUCE_OPEN command{
 		.reply_path = "test_path",
 		.topic = "events"
@@ -170,11 +171,11 @@ TEST(COMMAND_HANDLER, ProduceOpenTest){
 
 
 TEST(COMMAND_HANDLER, ProduceTest){
-	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
-	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map, logger};
+	SenderOwner senders;
+	ServerRequestHandler handler{registry, client_map, senders, logger};
 	PRODUCE produce_commmand {
 		.reply_path = "test_path",
 		.topic = "events",
@@ -205,11 +206,11 @@ TEST(COMMAND_HANDLER, ProduceTest){
 }
 
 TEST(COMMAND_HANDLER, ListRejectsInvalidReplyPath){
-	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
-	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map, logger};
+	SenderOwner senders;
+	ServerRequestHandler handler{registry, client_map, senders, logger};
 	const LIST command{
 		.reply_path = ""
 	};
@@ -218,11 +219,11 @@ TEST(COMMAND_HANDLER, ListRejectsInvalidReplyPath){
 }
 
 TEST(COMMAND_HANDLER, InfoRejectsInvalidReplyPath){
-	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
-	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map, logger};
+	SenderOwner senders;
+	ServerRequestHandler handler{registry, client_map, senders, logger};
 	const INFO command{
 		.reply_path = "",
 		.client_id = "test_id"
@@ -232,11 +233,11 @@ TEST(COMMAND_HANDLER, InfoRejectsInvalidReplyPath){
 }
 
 TEST(COMMAND_HANDLER, ProduceOpenRejectsInvalidReplyPath){
-	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
-	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map, logger};
+	SenderOwner senders;
+	ServerRequestHandler handler{registry, client_map, senders, logger};
 	const PRODUCE_OPEN command{
 		.reply_path = "",
 		.topic = "events"
@@ -246,11 +247,11 @@ TEST(COMMAND_HANDLER, ProduceOpenRejectsInvalidReplyPath){
 }
 
 TEST(COMMAND_HANDLER, ProduceRejectsInvalidReplyPath){
-	Logger logger{std::cerr};   // declared first: Senders in sender_map hold a reference to it
+	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
-	HashMap<std::shared_ptr<Sender>> sender_map;
-	ServerRequestHandler handler{registry, client_map, sender_map, logger};
+	SenderOwner senders;
+	ServerRequestHandler handler{registry, client_map, senders, logger};
 	const PRODUCE command{
 		.reply_path = "",
 		.topic = "events",
@@ -284,7 +285,7 @@ protected:
 	SubscribeTestDirectory directory;
 	Fifo reader{{.read = true, .owner = true}};
 	HashMap<SubscriberCard> clients;
-	HashMap<std::shared_ptr<Sender>> senders;
+	SenderOwner senders;
 	TopicRegistry registry{logger};
 	ServerRequestHandler handler{registry, clients, senders, logger};
 	std::string fifo_path;
@@ -336,9 +337,35 @@ protected:
 		EXPECT_EQ(result->text, text);
 	}
 
+	// Active = the card has a channel and its Sender has not closed it.
+	bool is_active(const std::string& client_id) const{
+		const auto card = clients.find(client_id);
+		return card.has_value() && card->channel && !card->channel->is_close();
+	}
+
 	void expect_no_subscription(){
 		EXPECT_EQ(clients.get_size(), 0u);
-		EXPECT_EQ(senders.get_size(), 0u);
+	}
+
+	// Reads the subscriber FIFO until EOF, i.e. until the owner has destroyed the Sender.
+	std::vector<std::byte> read_until_eof(){
+		std::vector<std::byte> received;
+		std::array<std::byte, 256> buffer{};
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+		while (std::chrono::steady_clock::now() < deadline){
+			const auto count = reader.read_from_channel(buffer);
+			if (count.has_value() && *count == 0)
+				return received;
+			if (count.has_value()){
+				const auto bytes = std::span(buffer).first(*count);
+				received.insert(received.end(), bytes.begin(), bytes.end());
+				continue;
+			}
+			EXPECT_EQ(count.error(), std::make_error_code(std::errc::resource_unavailable_try_again));
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		ADD_FAILURE() << "The Sender was not destroyed: no EOF on the subscriber FIFO.";
+		return received;
 	}
 
 	void expect_subscription(const SUBSCRIBE& command, std::uint32_t offset){
@@ -348,13 +375,9 @@ protected:
 		EXPECT_EQ(card->offset, offset);
 		EXPECT_EQ(card->prefix, command.prefix);
 		EXPECT_EQ(card->ipc_path, command.reply_path);
-		const auto sender = senders.find(command.client_id);
-		ASSERT_TRUE(sender.has_value());
-		ASSERT_NE(*sender, nullptr);
-		EXPECT_NE(card->channel, nullptr);
-		EXPECT_EQ(card->channel, sender.value()->channel());
+		ASSERT_NE(card->channel, nullptr);
+		EXPECT_FALSE(card->channel->is_close());
 		EXPECT_EQ(clients.get_size(), 1u);
-		EXPECT_EQ(senders.get_size(), 1u);
 	}
 
 	void expect_saved_metadata(const SubscriberCard& expected){
@@ -424,8 +447,8 @@ TEST_F(SubscribeHandlerTest, RejectsActiveClientWithoutChangingSubscription){
 	const auto result = handler.handle(first);
 	ASSERT_TRUE(result.has_value());
 	ASSERT_EQ(result->status, 0);
-	const auto original_sender = senders.find(first.client_id);
-	ASSERT_TRUE(original_sender.has_value());
+	const auto original = clients.find(first.client_id);
+	ASSERT_TRUE(original.has_value());
 
 	auto duplicate = first;
 	duplicate.prefix = "changed.";
@@ -434,9 +457,10 @@ TEST_F(SubscribeHandlerTest, RejectsActiveClientWithoutChangingSubscription){
 
 	expect_response(handler.handle(duplicate), 2, "Client has an active subscribe.");
 	expect_subscription(first, 0);
-	const auto current_sender = senders.find(first.client_id);
-	ASSERT_TRUE(current_sender.has_value());
-	EXPECT_EQ(*current_sender, *original_sender);
+	// Still the first Sender's channel: the duplicate did not replace it.
+	const auto current = clients.find(first.client_id);
+	ASSERT_TRUE(current.has_value());
+	EXPECT_EQ(current->channel, original->channel);
 }
 
 TEST_F(SubscribeHandlerTest, SenderFailureDoesNotCreateSubscription){
@@ -468,7 +492,7 @@ TEST_F(SubscribeHandlerTest, QueueFailurePreservesSavedMetadata){
 
 	expect_response(handler.handle(command), 3, "Failed to enqueue message.");
 	expect_saved_metadata(saved);
-	EXPECT_EQ(senders.get_size(), 0u);
+	EXPECT_FALSE(is_active("client0"));
 }
 
 TEST_F(SubscribeHandlerTest, ResumesSavedOffsetAndRefreshesConnection){
@@ -558,8 +582,6 @@ TEST_F(SubscribeHandlerTest, FailedSenderDoesNotLeaveOldPrefix){
 		<< "The rejected old-prefix subscription affected the new connection.";
 }
 
-// TODO: Re-enable when DISCONNECT releases the active ID and preserves metadata.
-/*
 TEST_F(SubscribeHandlerTest, DisconnectReleasesActiveIdAndPreservesMetadata){
 	const auto request = make_request();
 	const auto result = handler.handle(request);
@@ -573,11 +595,63 @@ TEST_F(SubscribeHandlerTest, DisconnectReleasesActiveIdAndPreservesMetadata){
 	};
 
 	EXPECT_FALSE(handler.handle(disconnect).has_value());
-	EXPECT_FALSE(senders.find(request.client_id).has_value());
-	EXPECT_EQ(senders.get_size(), 0u);
-	expect_saved_metadata(*saved);
+	EXPECT_FALSE(is_active(request.client_id));
+	auto expected = *saved;
+	expected.channel = nullptr;
+	expect_saved_metadata(expected);
+	// The owner destroyed the Sender: it wrote SHUTDOWN and closed the FIFO.
+	EXPECT_EQ(read_until_eof(), SHUTDOWN{}.serialize());
 }
-*/
+
+TEST_F(SubscribeHandlerTest, SubscribeAgainAfterDisconnect){
+	auto request = make_request();
+	request.has_offset = 1;
+	request.offset = 5;
+	const auto subscribed = handler.handle(request);
+	ASSERT_TRUE(subscribed.has_value());
+	ASSERT_EQ(subscribed->status, 0);
+	const DISCONNECT disconnect{
+		.reply_path = "",
+		.client_id = request.client_id
+	};
+	EXPECT_FALSE(handler.handle(disconnect).has_value());
+	EXPECT_EQ(read_until_eof(), SHUTDOWN{}.serialize());
+
+	// The ID is free again and the saved offset is resumed.
+	const auto again = make_request();
+	expect_response(handler.handle(again), 0, "");
+	expect_subscription(again, 5);
+}
+
+TEST_F(SubscribeHandlerTest, DeadClientCanSubscribeAgain){
+	const auto first = make_request();
+	const auto subscribed = handler.handle(first);
+	ASSERT_TRUE(subscribed.has_value());
+	ASSERT_EQ(subscribed->status, 0);
+	const auto dead = clients.find(first.client_id);
+	ASSERT_TRUE(dead.has_value());
+	// What a Sender does when its client is gone: it closes its channel.
+	dead->channel->close();
+	ASSERT_FALSE(is_active(first.client_id));
+
+	expect_response(handler.handle(first), 0, "");
+	expect_subscription(first, 0);
+	const auto card = clients.find(first.client_id);
+	ASSERT_TRUE(card.has_value());
+	EXPECT_NE(card->channel, dead->channel);
+}
+
+TEST_F(SubscribeHandlerTest, DisconnectOfInactiveClientKeepsMetadata){
+	const auto saved = saved_card();
+	ASSERT_TRUE(clients.insert("client0", saved));
+	const DISCONNECT disconnect{
+		.reply_path = "",
+		.client_id = "client0"
+	};
+
+	EXPECT_FALSE(handler.handle(disconnect).has_value());
+	expect_saved_metadata(saved);
+}
 
 // TODO: Re-enable when INFO can serialize prefixes containing non-UTF-8 bytes.
 /*
@@ -615,7 +689,7 @@ protected:
 		ASSERT_TRUE(response.has_value());
 		ASSERT_EQ(response->status, 0);
 		ASSERT_TRUE(clients.find(client_id).has_value());
-		ASSERT_TRUE(senders.find(client_id).has_value());
+		ASSERT_TRUE(is_active(client_id));
 	}
 
 	void expect_card(const std::string& client_id, const SubscriberCard& expected){
@@ -635,8 +709,6 @@ TEST_F(CommitHandlerTest, UpdatesOnlyOffsetOfActiveClientWithoutResponse){
 	ASSERT_NO_FATAL_FAILURE(start_subscription("client0", 7));
 	const auto saved = clients.find("client0");
 	ASSERT_TRUE(saved.has_value());
-	const auto original_sender = senders.find("client0");
-	ASSERT_TRUE(original_sender.has_value());
 	const COMMIT command{
 		.reply_path = "",
 		.client_id = "client0",
@@ -646,12 +718,9 @@ TEST_F(CommitHandlerTest, UpdatesOnlyOffsetOfActiveClientWithoutResponse){
 	EXPECT_FALSE(handler.handle(command).has_value());
 	auto expected = *saved;
 	expected.offset = 8;
-	expect_card("client0", expected);
+	expect_card("client0", expected);   // same channel: the same Sender is still in use
 	EXPECT_EQ(clients.get_size(), 1u);
-	EXPECT_EQ(senders.get_size(), 1u);
-	const auto current_sender = senders.find("client0");
-	ASSERT_TRUE(current_sender.has_value());
-	EXPECT_EQ(*current_sender, *original_sender);
+	EXPECT_TRUE(is_active("client0"));
 }
 
 TEST_F(CommitHandlerTest, UnknownClientIsNotCreated){
@@ -677,7 +746,7 @@ TEST_F(CommitHandlerTest, InactiveClientKeepsSavedMetadata){
 
 	EXPECT_FALSE(handler.handle(command).has_value());
 	expect_saved_metadata(saved);
-	EXPECT_EQ(senders.get_size(), 0u);
+	EXPECT_FALSE(is_active("client0"));
 }
 
 TEST_F(CommitHandlerTest, InvalidClientIdDoesNotChangeExistingSubscription){
@@ -693,7 +762,7 @@ TEST_F(CommitHandlerTest, InvalidClientIdDoesNotChangeExistingSubscription){
 	EXPECT_FALSE(handler.handle(command).has_value());
 	EXPECT_FALSE(clients.find(command.client_id).has_value());
 	expect_saved_metadata(*saved);
-	EXPECT_EQ(senders.get_size(), 1u);
+	EXPECT_TRUE(is_active("client0"));
 }
 
 TEST_F(CommitHandlerTest, UpdatesOnlyTheRequestedClient){
@@ -715,7 +784,8 @@ TEST_F(CommitHandlerTest, UpdatesOnlyTheRequestedClient){
 	expect_card("client0", expected);
 	expect_card("client1", *second);
 	EXPECT_EQ(clients.get_size(), 2u);
-	EXPECT_EQ(senders.get_size(), 2u);
+	EXPECT_TRUE(is_active("client0"));
+	EXPECT_TRUE(is_active("client1"));
 }
 
 TEST_F(CommitHandlerTest, RepeatedCommitKeepsTheSameNextOffset){
@@ -735,5 +805,5 @@ TEST_F(CommitHandlerTest, RepeatedCommitKeepsTheSameNextOffset){
 	EXPECT_FALSE(handler.handle(command).has_value());
 	expect_card("client0", expected);
 	EXPECT_EQ(clients.get_size(), 1u);
-	EXPECT_EQ(senders.get_size(), 1u);
+	EXPECT_TRUE(is_active("client0"));
 }

@@ -74,7 +74,7 @@ target_sources(command_handler_core
 )
 target_compile_options(command_handler_core PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(command_handler_core
-    PUBLIC topic_registry_core hashmap_core subscriber_sender_core
+    PUBLIC topic_registry_core hashmap_core subscriber_sender_core sender_owner_core
     PRIVATE nlohmann_json::nlohmann_json
 )
 

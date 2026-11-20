@@ -10,6 +10,9 @@ import hash_map;
 import validation;
 import subscriber_sender;
 import logger;
+import sender_owner;
+import channel;
+
 
 
 using ServerCommand = std::variant<CREATE,LIST,PRODUCE_OPEN,
@@ -21,7 +24,7 @@ export class ServerRequestHandler{
 private:
 	TopicRegistry &registry;
 	HashMap<SubscriberCard>& client_map;
-	HashMap<std::shared_ptr<Sender>>& sender_map;
+	SenderOwner& senders;
 	Logger& logger;
 
 	RESPONSE create_response(std::uint8_t request_type, std::uint8_t status, std::string text){
@@ -143,26 +146,39 @@ private:
 		auto const topic_res = registry.find_topic(subscribe_command.topic);
 		if (topic_res == nullptr)
 			return create_response(SUBSCRIBE::type, 2, "Topic not found.");
-		auto const is_active = sender_map.find(subscribe_command.client_id);
-		if(is_active.has_value())
+		auto const is_active = client_map.find(subscribe_command.client_id);
+		if(is_active.has_value() && is_active->channel && !is_active->channel->is_close())
 			return create_response(SUBSCRIBE::type, 2, "Client has an active subscribe.");
-
-		auto created = Sender::create(subscribe_command.reply_path,logger);
-		if(!created.has_value()){
-            logger.log(Level::Error, "Command handler", std::format("Sender for {:?} can not be created: {}", subscribe_command.reply_path, created.error().message()));
+		
+		auto sender = Sender::create(subscribe_command.reply_path,logger);
+		if(!sender.has_value()){
+            logger.log(Level::Error, "Command handler", std::format("Sender for {:?} can not be created: {}", subscribe_command.reply_path, sender.error().message()));
 			return std::nullopt;
+		}
+		auto chan = sender.value()->channel();
+
+		if (!update_client_metadate(subscribe_command,chan)){
+		    logger.log(Level::Error, "Command handler", std::format("Can not create or update metadata for {}", subscribe_command.client_id));
+		    return create_response(SUBSCRIBE::type , 3, std::format("Can not create or update metadata for {}({})",subscribe_command.client_id,subscribe_command.reply_path));
 		}
 
 		Subscribe topic_command{
 			.client_id = subscribe_command.client_id,
 			.prefix = subscribe_command.prefix
 		};
-		if (!topic_res->send_command(topic_command))
+		if (!topic_res->send_command(topic_command)){
+			logger.log(Level::Error, "Command handler", std::format("Subscribe for {:?} can not be enqueued to topic {:?}", subscribe_command.client_id, subscribe_command.topic));
+			rollback_card(subscribe_command.client_id, is_active);
 			return create_response(SUBSCRIBE::type , 3, "Failed to enqueue message.");
-		std::shared_ptr<Sender> sender{std::move(created.value())};
-		sender_map.insert(subscribe_command.client_id, sender);
-		update_client_metadate(subscribe_command);
+		}
 
+		if(!senders.add(subscribe_command.client_id, std::move(sender.value()))){
+		    logger.log(Level::Error, "Command handler", std::format("Fail to add sender for {}({:?})",subscribe_command.client_id,subscribe_command.reply_path));
+			rollback_card(subscribe_command.client_id, is_active);
+			topic_res->send_command(Unsubscribe{.client_id=subscribe_command.client_id,.prefix=subscribe_command.prefix});
+			return create_response(SUBSCRIBE::type , 3, std::format("Fail to add sender for {}({:?})",subscribe_command.client_id,subscribe_command.reply_path));
+		}
+		
 		return create_response(SUBSCRIBE::type, 0, "");
 	}
 
@@ -177,8 +193,7 @@ private:
 			logger.log(Level::Warn, "Command handler", std::format("Client {:?} does not exist, offset not updated", commit_command.client_id));
 			return std::nullopt;
 		}
-		const auto is_active = sender_map.find(commit_command.client_id);
-		if(!is_active.has_value()){
+		if(!(client_search->channel && !client_search->channel->is_close())){
 			logger.log(Level::Warn, "Command handler", std::format("Client {:?} is not active, offset not updated", commit_command.client_id));
 			return std::nullopt;
 		}
@@ -194,32 +209,55 @@ private:
 			logger.log(Level::Warn, "Command handler", std::format("Invalid client id {:?}", dis_command.client_id));
 			return std::nullopt;
 		}
-		const auto client = client_map.find(dis_command.client_id);
+		auto client = client_map.find(dis_command.client_id);
 		if (!client.has_value()){
 			logger.log(Level::Warn, "Command handler", std::format("Client {:?} not found", dis_command.client_id));
 			return std::nullopt;
 		}
-		const auto active_sender = sender_map.find(dis_command.client_id);
-		if (!active_sender.has_value()){
+		if (!(client->channel && !client->channel->is_close())){
 			logger.log(Level::Warn, "Command handler", std::format("Client {:?} is not active, nothing to disconnect", dis_command.client_id));
 			return std::nullopt;
 		}
 		const auto topic = registry.find_topic(client->topic);
-		//delete subscriber from topic
-		
+		if (!topic){
+		    logger.log(Level::Warn, "Command handler", std::format("Topic is not found for client:{}", dis_command.client_id));
+			if (!senders.remove(dis_command.client_id))
+				logger.log(Level::Error, "Command handler", std::format("Sender of {:?} can not be removed", dis_command.client_id));
+			client.value().channel = std::nullptr_t();
+			if (!client_map.update(dis_command.client_id, *client))
+				logger.log(Level::Error, "Command handler", std::format("Card of {:?} can not be updated after disconnect", dis_command.client_id));
+			return std::nullopt;
+		}
+		if(!topic->send_command(Unsubscribe{.client_id=dis_command.client_id,.prefix=client->prefix})){
+		    logger.log(Level::Warn, "Command handler", std::format("Client {:?} can not be disconnected", dis_command.client_id));
+		}
+		if (!senders.remove(dis_command.client_id))
+			logger.log(Level::Error, "Command handler", std::format("Sender of {:?} can not be removed", dis_command.client_id));
+		client.value().channel = std::nullptr_t();
+		if (!client_map.update(dis_command.client_id, *client))
+			logger.log(Level::Error, "Command handler", std::format("Card of {:?} can not be updated after disconnect", dis_command.client_id));
 		return std::nullopt;
 	}
 
-	bool update_client_metadate(const SUBSCRIBE& subscribe_command){
+	void rollback_card(const std::string& client_id, const std::optional<SubscriberCard>& previous){
+		bool restored = false;
+		if (previous.has_value())
+			restored = client_map.update(client_id, *previous);
+		else
+			restored = client_map.remove(client_id);
+		if (!restored)
+			logger.log(Level::Error, "Command handler", std::format("Card of {:?} can not be rolled back", client_id));
+	}
+
+	bool update_client_metadate(const SUBSCRIBE& subscribe_command,std::shared_ptr<chan::Channel<std::vector<std::byte>>> chan){
 		auto const client_res = client_map.find(subscribe_command.client_id);
-		auto const sender = sender_map.find(subscribe_command.client_id);
 		if (!client_res.has_value()){
 			SubscriberCard new_card{
 					.topic = subscribe_command.topic,
 					.offset = subscribe_command.offset,
 					.prefix = subscribe_command.prefix,
 					.ipc_path = subscribe_command.reply_path,
-					.channel = sender.value()->channel(),
+					.channel = chan,
 				};
 			auto const res = client_map.insert(subscribe_command.client_id, new_card);
 			return res;
@@ -231,7 +269,7 @@ private:
 					.offset = subscribe_command.offset,
 					.prefix = subscribe_command.prefix,
 					.ipc_path = subscribe_command.reply_path,
-					.channel = sender.value()->channel(),
+					.channel = chan,
 				};
 				auto const res = client_map.update(subscribe_command.client_id, new_card);
 				return res;
@@ -242,20 +280,20 @@ private:
 					.offset = client_res.value().offset,
 					.prefix = subscribe_command.prefix,
 					.ipc_path = subscribe_command.reply_path,
-					.channel = sender.value()->channel(),
+					.channel = chan,
 				};
 				auto const res = client_map.update(subscribe_command.client_id, new_card);
 				return res;
 			}
 		}
-		return true;
+		return false;
 	}
 
 public:
-	ServerRequestHandler(TopicRegistry &topic_registry, HashMap<SubscriberCard> &client_map, HashMap<std::shared_ptr<Sender>> &sender_map,Logger& logger):
+	ServerRequestHandler(TopicRegistry &topic_registry, HashMap<SubscriberCard> &client_map, SenderOwner& senders,Logger& logger):
 	registry(topic_registry),
 	client_map(client_map),
-	sender_map(sender_map),
+	senders(senders),
 	logger(logger)
 	{}
 
