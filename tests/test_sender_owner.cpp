@@ -308,6 +308,40 @@ TEST_F(SenderOwnerTest, StopReturnsAfterSendersDestroyed) {
         }
 }
 
+// A client that is alive but never reads (e.g. SIGSTOPped) fills its FIFO.
+// stop() must still return in bounded time, and the other clients must still
+// get everything plus SHUTDOWN (TODO: the owner used to wait forever here).
+TEST_F(SenderOwnerTest, StopWithStuckClientIsBounded) {
+        using namespace std::chrono_literals;
+        Client stuck, healthy;
+        ASSERT_NO_FATAL_FAILURE(Connect(stuck, "stuck"));
+        ASSERT_NO_FATAL_FAILURE(Connect(healthy, "healthy"));
+
+        SenderOwner owner;
+        ASSERT_TRUE(owner.add("stuck", std::move(stuck.sender)));
+        ASSERT_TRUE(owner.add("healthy", std::move(healthy.sender)));
+
+        // ~200 KB, more than any FIFO buffer; frames bigger than PIPE_BUF.
+        for (std::uint32_t m = 0; m < 200; ++m)
+                ASSERT_TRUE(stuck.ch->send(msg(m, "k", std::string(1000, 'v'))));
+        ASSERT_TRUE(healthy.ch->send(msg(1, "k", "v")));
+
+        const auto bound = Sender::write_timeout + 1s;
+        auto stopped = std::async(std::launch::async, [&] { owner.stop(); });
+        if (stopped.wait_for(bound) != std::future_status::ready) {
+                ADD_FAILURE() << "stop() did not return within " << bound.count() << " ms";
+                // Unblock a blocking Sender so the test binary does not hang.
+                std::array<std::byte, 4096> buf;
+                while (stopped.wait_for(1ms) != std::future_status::ready)
+                        (void)stuck.reader.read_from_channel(buf);
+        }
+        stopped.get();
+
+        const auto got = read_now(healthy.reader);
+        ASSERT_TRUE(got.has_value()) << "healthy Sender still alive after stop(): " << got.error().message();
+        EXPECT_EQ(*got, concat({msg(1, "k", "v"), shutdown_frame()}));
+}
+
 TEST_F(SenderOwnerTest, DestructorShutsDownAll) {
         Client a, b;
         ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
