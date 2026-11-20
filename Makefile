@@ -34,6 +34,10 @@ all: build/build.ninja
 	mv build/server .
 	mv build/client .
 
+server: build/build.ninja
+	cmake --build build --target server
+	mv build/server .
+
 validation: build/build.ninja
 	cmake --build build --target validation_core
 
@@ -105,4 +109,4 @@ tsan: build-tsan/build.ninja
 mac: all
 re-mac: re
 
-.PHONY: all mac clean fclean re re-mac test test-hashmap test-fifo test-frame-parser test-frame-dispatcher test-topic-registry test-command-handler test-sender-owner test-topic-unsubscribe tsan
+.PHONY: all server mac clean fclean re re-mac test test-hashmap test-fifo test-frame-parser test-frame-dispatcher test-topic-registry test-command-handler test-sender-owner test-topic-unsubscribe tsan
