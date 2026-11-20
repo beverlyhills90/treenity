@@ -6,10 +6,12 @@ module;
 #include <system_error>
 #include <unistd.h>
 #include <fcntl.h>
+#include <poll.h>
 import std;
 
 export module fifo;
 
+constexpr std::chrono::milliseconds poll_slice{50};
 
 export struct Permissons{
 	bool write = false;
@@ -150,6 +152,67 @@ public:
 		    return std::unexpected(std::error_code{errno, std::generic_category()});
 		flags &= ~O_NONBLOCK;
 		if (fcntl(fd, F_SETFL, flags) == -1) {return std::unexpected(std::error_code{errno, std::generic_category()});}
+		return {};
+	}
+
+	auto write_with_timeout(std::string_view input, std::chrono::milliseconds timeout) -> std::expected<void, WriteError>{
+	    auto deadline = std::chrono::steady_clock::now() + timeout;
+		if (!perms.write){
+			return std::unexpected(WriteError{
+				.code = (std::make_error_code(std::errc::operation_not_permitted)),
+				.bytes_written = 0
+			});
+		}
+		if (fd == -1){
+          return std::unexpected(WriteError{
+              .code = (std::make_error_code(std::errc::bad_file_descriptor)),
+              .bytes_written = 0
+            });
+		}
+		struct pollfd fds{
+            .fd = fd,
+            .events = POLLOUT,
+            .revents = 0,
+        };
+		
+		ssize_t total_write = 0;
+		ssize_t input_lenght = static_cast<ssize_t>(input.size());
+		if (input_lenght == 0)
+		    return {};
+		while(total_write != input_lenght){
+			auto const& res = write(fd, input.data() + total_write, input.size() - static_cast<size_t>(total_write));
+			if (res == -1){
+			    auto err = errno;
+				if (err == EINTR)
+				    continue;
+				else if (err == EAGAIN){
+				    auto time_left = deadline - std::chrono::steady_clock::now();
+					if (time_left.count() <= 0){
+                	    return std::unexpected(WriteError{
+                            .code = std::make_error_code(std::errc::timed_out),
+                            .bytes_written = static_cast<size_t>(total_write)
+                        });
+					}
+					else{
+					    const auto time_left_ms = std::chrono::ceil<std::chrono::milliseconds>(time_left);
+					    const auto time2wait = std::min(time_left_ms, poll_slice);
+					    if (poll(&fds, 1, static_cast<int>(time2wait.count())) == -1 && errno != EINTR)
+							return std::unexpected(WriteError{
+                			    .code = (std::error_code(errno, std::generic_category())),
+                    			.bytes_written = static_cast<size_t>(total_write)
+                			});
+						continue;
+					}
+				}
+    			return std::unexpected(WriteError{
+    			.code = (std::error_code(err, std::generic_category())),
+    			.bytes_written = static_cast<size_t>(total_write)
+    			});
+			}
+			total_write += res;
+			if (total_write >= input_lenght)
+				return {};
+		}
 		return {};
 	}
 };
