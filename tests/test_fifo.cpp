@@ -401,6 +401,191 @@ TEST_F(FIFO, WriteAfterReaderClosedReturnsBrokenPipe){
     EXPECT_EQ(written.error().bytes_written, 0u);
 }
 
+// write_with_timeout(input, timeout): writes the whole input to a non-blocking
+// FIFO, waiting for space with poll(POLLOUT) until one overall deadline.
+// On failure the error carries how many bytes were written before it.
+
+namespace {
+	using namespace std::chrono_literals;
+
+	constexpr auto short_timeout = 200ms;
+	constexpr auto long_timeout = 2000ms;
+
+	auto elapsed_since(std::chrono::steady_clock::time_point start) {
+		return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+	}
+
+	// Fills the FIFO until a PIPE_BUF-sized write no longer fits.
+	void FillChannel(Fifo& writer) {
+		const std::string block(512, 'x');
+		while (writer.write_to_channel(block)) {
+		}
+	}
+
+	// Drains everything currently in the FIFO; returns the byte count.
+	std::size_t DrainChannel(Fifo& reader) {
+		std::size_t total = 0;
+		std::array<std::byte, 4096> buffer;
+		while (true) {
+			const auto received = reader.read_from_channel(buffer);
+			if (!received || *received == 0)
+				return total;
+			total += *received;
+		}
+	}
+}
+
+TEST_F(FIFO, WriteWithTimeoutWithoutPermissionReportsZeroProgress) {
+	Fifo channel{{.read = true}};
+	const auto written = channel.write_with_timeout("hello", short_timeout);
+	ASSERT_FALSE(written.has_value());
+	EXPECT_EQ(written.error().code, std::make_error_code(std::errc::operation_not_permitted));
+	EXPECT_EQ(written.error().bytes_written, 0u);
+}
+
+TEST_F(FIFO, WriteWithTimeoutBeforeOpenReportsBadFileDescriptor) {
+	Fifo channel{{.write = true}};
+	const auto written = channel.write_with_timeout("hello", short_timeout);
+	ASSERT_FALSE(written.has_value());
+	EXPECT_EQ(written.error().code, std::make_error_code(std::errc::bad_file_descriptor));
+	EXPECT_EQ(written.error().bytes_written, 0u);
+}
+
+TEST_F(FIFO, WriteWithTimeoutOfEmptyInputSucceeds) {
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+	const auto written = writer.write_with_timeout("", short_timeout);
+	ASSERT_TRUE(written.has_value()) << written.error().code.message();
+	EXPECT_EQ(DrainChannel(reader), 0u);
+}
+
+TEST_F(FIFO, WriteWithTimeoutPreservesBytes) {
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+	const std::string input = "hello";
+	const auto written = writer.write_with_timeout(input, short_timeout);
+	ASSERT_TRUE(written.has_value()) << written.error().code.message();
+
+	std::array<std::byte, 64> buffer;
+	const auto received = reader.read_from_channel(buffer);
+	ASSERT_TRUE(received.has_value()) << received.error().message();
+	EXPECT_EQ(std::string(reinterpret_cast<const char*>(buffer.data()), *received), input);
+}
+
+// A reader that is open but never reads (like a SIGSTOPped client):
+// the call must give up at the deadline instead of blocking forever.
+TEST_F(FIFO, WriteWithTimeoutToFullChannelTimesOut) {
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+	FillChannel(writer);
+
+	const auto start = std::chrono::steady_clock::now();
+	const auto written = writer.write_with_timeout(std::string(512, 'y'), short_timeout);
+	const auto took = elapsed_since(start);
+
+	ASSERT_FALSE(written.has_value());
+	EXPECT_EQ(written.error().code, std::make_error_code(std::errc::timed_out));
+	EXPECT_EQ(written.error().bytes_written, 0u);
+	EXPECT_GE(took, short_timeout - 20ms) << "returned before the deadline: it did not wait";
+	EXPECT_LT(took, short_timeout + 1000ms) << "kept waiting long after the deadline";
+}
+
+// The deadline is for the whole input, not for each write: a payload larger
+// than the FIFO buffer fills it, then times out with the progress reported.
+TEST_F(FIFO, WriteWithTimeoutReportsPartialProgressOnTimeout) {
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+	const std::string input(1024 * 1024, 'x');
+
+	const auto start = std::chrono::steady_clock::now();
+	const auto written = writer.write_with_timeout(input, short_timeout);
+	const auto took = elapsed_since(start);
+
+	ASSERT_FALSE(written.has_value());
+	EXPECT_EQ(written.error().code, std::make_error_code(std::errc::timed_out));
+	EXPECT_LT(took, short_timeout + 1000ms);
+	const auto received_bytes = DrainChannel(reader);
+	EXPECT_GT(received_bytes, 0u);
+	EXPECT_EQ(written.error().bytes_written, received_bytes);
+}
+
+// A reader that reads slowly: the writer hits EAGAIN many times and must keep
+// writing the rest until everything arrives, in order.
+TEST_F(FIFO, WriteWithTimeoutDeliversLargePayloadToSlowReader) {
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+	std::string input(1024 * 1024, '\0');
+	for (std::size_t i = 0; i < input.size(); i++)
+		input[i] = static_cast<char>(i % 251);
+
+	std::string output;
+	std::thread slow_reader([&] {
+		std::array<std::byte, 4096> buffer;
+		std::size_t reads = 0;
+		const auto give_up = std::chrono::steady_clock::now() + 4s;
+		while (output.size() < input.size() && std::chrono::steady_clock::now() < give_up) {
+			const auto received = reader.read_from_channel(buffer);
+			if (!received || *received == 0) {
+				std::this_thread::sleep_for(1ms);
+				continue;
+			}
+			output.append(reinterpret_cast<const char*>(buffer.data()), *received);
+			if (++reads % 16 == 0)
+				std::this_thread::sleep_for(1ms);
+		}
+	});
+
+	const auto written = writer.write_with_timeout(input, long_timeout);
+	slow_reader.join();
+
+	ASSERT_TRUE(written.has_value()) << written.error().code.message()
+		<< ", written " << written.error().bytes_written << " of " << input.size();
+	ASSERT_EQ(output.size(), input.size());
+	EXPECT_TRUE(output == input) << "bytes arrived changed or out of order";
+}
+
+TEST_F(FIFO, WriteWithTimeoutAfterReaderClosedReturnsBrokenPipe) {
+	ASSERT_TRUE(ignore_sigpipe());
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+	ASSERT_TRUE(reader.close_channel().has_value());
+
+	const auto written = writer.write_with_timeout("x", short_timeout);
+	ASSERT_FALSE(written.has_value());
+	EXPECT_EQ(written.error().code, std::make_error_code(std::errc::broken_pipe));
+	EXPECT_EQ(written.error().bytes_written, 0u);
+}
+
+// The reader goes away while the writer waits for space. Linux reports
+// POLLERR; macOS poll does not wake up at all, only the next write() returns
+// EPIPE. Either way the call must report broken_pipe well before the deadline.
+TEST_F(FIFO, WriteWithTimeoutNoticesReaderClosingWhileWaiting) {
+	ASSERT_TRUE(ignore_sigpipe());
+	Fifo reader{{.read = true, .owner = true}};
+	Fifo writer{{.write = true}};
+	ASSERT_NO_FATAL_FAILURE(OpenNonblockingPair(reader, writer));
+	FillChannel(writer);
+
+	std::thread closer([&] {
+		std::this_thread::sleep_for(100ms);
+		EXPECT_TRUE(reader.close_channel().has_value());
+	});
+	const auto start = std::chrono::steady_clock::now();
+	const auto written = writer.write_with_timeout(std::string(512, 'y'), long_timeout);
+	const auto took = elapsed_since(start);
+	closer.join();
+
+	ASSERT_FALSE(written.has_value());
+	EXPECT_EQ(written.error().code, std::make_error_code(std::errc::broken_pipe));
+	EXPECT_LT(took, long_timeout / 2) << "waited for the deadline instead of noticing the closed reader";
+}
+
 int main(int argc, char* argv[]) {
 	testing::InitGoogleTest(&argc, argv);
 	if (!define_sigint_behavior()) {
