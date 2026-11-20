@@ -5,7 +5,7 @@ import std;
 export import :type;
 
 
-using Frame = std::variant<MSG,SHUTDOWN,
+export using Frame = std::variant<MSG,SHUTDOWN,
                 CREATE,LIST,PRODUCE_OPEN,
                 PRODUCE,SUBSCRIBE,COMMIT,
                 DISCONNECT,INFO,RESPONSE>;

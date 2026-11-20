@@ -76,6 +76,8 @@ export class Topic {
         
         void stop(){
             com_ch.close();
+            if (worker_thread.joinable())
+                worker_thread.join();
         }
         
         ~Topic(){
