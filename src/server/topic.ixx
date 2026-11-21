@@ -46,7 +46,7 @@ export class Topic {
                         .value=c->value}.serialize();
                     for (const auto& s : subs){
                         if(auto subscriber = subscribers.find(s);subscriber){
-                            if (subscriber->channel){
+                            if (subscriber->topic == name && subscriber->channel){
                                 if(!subscriber->channel->send(msg))
                                     trie.remove(subscriber->prefix, s);
                             }
@@ -54,10 +54,20 @@ export class Topic {
                     }
                 }
                 else if (auto *c = std::get_if<Subscribe>(&(*comm))) {
-                    trie.insert(c->prefix,c->client_id);
+                    const bool inserted = trie.insert(c->prefix, c->client_id);
+                    if (c->finish) {
+                        const bool subscribed = c->finish(inserted);
+                        if (inserted && !subscribed) {
+                            trie.remove(c->prefix, c->client_id);
+                        }
+                        c->done.set_value();
+                    }
                 }
                 else if(auto *c = std::get_if<Unsubscribe>(&(*comm))){
                     trie.remove(c->prefix, c->client_id);
+                    if (c->done) {
+                        c->done->set_value();
+                    }
                 }
             }
         }
