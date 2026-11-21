@@ -118,8 +118,13 @@ target_link_libraries(sender_owner_core PUBLIC subscriber_sender_core)
 
 add_executable(server src/server/main.cpp)
 add_executable(client src/client/main.cpp)
+target_sources(client
+    PRIVATE
+    FILE_SET CXX_MODULES FILES
+    src/client/client_command_handler.ixx
+)
 target_link_libraries(server PRIVATE command_handler_core frame_core fifo_core logger_core)
-target_link_libraries(client PRIVATE common_core frame_core fifo_core)
+target_link_libraries(client PRIVATE common_core frame_core fifo_core validation_core)
 target_compile_options(server PRIVATE  -Wall -Wextra )#-Wconversion
 target_compile_options(client PRIVATE  -Wall -Wextra )
 
