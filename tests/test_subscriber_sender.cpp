@@ -313,3 +313,80 @@ TEST_F(FIFO, ShutdownWaitsForSpaceInFullFifo) {
 	ASSERT_EQ(got.size(), expected.size()) << "SHUTDOWN lost (or frames lost)";
 	EXPECT_TRUE(got == expected);
 }
+
+// --- Sender kind: subscriber stream vs one-shot response ---
+//
+// Sender::create(path, logger, SenderKind kind = SenderKind::Subscriber).
+// A subscriber stream ends with SHUTDOWN; a one-shot response (RESPONSE to a
+// client's reply FIFO) is just the frame, the client does not expect SHUTDOWN.
+
+namespace {
+	std::vector<std::byte> response_frame() {
+		return RESPONSE{.request_type = 20, .status = 0, .text = ""}.serialize();
+	}
+}
+
+TEST_F(FIFO, SubscriberSenderEndsWithShutdown) {
+	Fifo reader{{.read = true, .owner = true}};
+	ASSERT_TRUE(reader.create_channel(path));
+	ASSERT_TRUE(reader.open_channel(path, true));
+	Logger logger{std::cerr};
+
+	auto created = Sender::create(path, logger, SenderKind::Subscriber);
+	ASSERT_TRUE(created.has_value()) << created.error().message();
+	auto sender = std::move(*created);
+	const auto frame = MSG{.offset = 1, .key = "k", .value = "v"}.serialize();
+	ASSERT_TRUE(sender->channel()->send(frame));
+	sender.reset();
+
+	auto expected = frame;
+	const auto shd = SHUTDOWN{}.serialize();
+	expected.insert(expected.end(), shd.begin(), shd.end());
+	EXPECT_EQ(drain(reader), expected);
+}
+
+TEST_F(FIFO, ResponseSenderWritesFrameWithoutShutdown) {
+	Fifo reader{{.read = true, .owner = true}};
+	ASSERT_TRUE(reader.create_channel(path));
+	ASSERT_TRUE(reader.open_channel(path, true));
+	Logger logger{std::cerr};
+
+	auto created = Sender::create(path, logger, SenderKind::Response);
+	ASSERT_TRUE(created.has_value()) << created.error().message();
+	auto sender = std::move(*created);
+	ASSERT_TRUE(sender->channel()->send(response_frame()));
+	sender.reset();
+
+	EXPECT_EQ(drain(reader), response_frame());
+}
+
+TEST_F(FIFO, ResponseSenderWithNothingToSendWritesNothing) {
+	Fifo reader{{.read = true, .owner = true}};
+	ASSERT_TRUE(reader.create_channel(path));
+	ASSERT_TRUE(reader.open_channel(path, true));
+	Logger logger{std::cerr};
+
+	auto created = Sender::create(path, logger, SenderKind::Response);
+	ASSERT_TRUE(created.has_value()) << created.error().message();
+	created->reset();
+
+	EXPECT_TRUE(drain(reader).empty());
+}
+
+// The kind only changes the ending: a response to a client that does not
+// read is still bounded by write_timeout.
+TEST_F(FIFO, ResponseSenderWithStuckReaderIsBounded) {
+	Fifo reader{{.read = true, .owner = true}};
+	ASSERT_TRUE(reader.create_channel(path));
+	ASSERT_TRUE(reader.open_channel(path, true));
+	Logger logger{std::cerr};
+
+	auto created = Sender::create(path, logger, SenderKind::Response);
+	ASSERT_TRUE(created.has_value()) << created.error().message();
+	auto sender = std::move(*created);
+	for (std::uint32_t i = 0; i < frames_to_fill; ++i)
+		ASSERT_TRUE(sender->channel()->send(big_frame(i)));
+
+	const auto took = destroy_within(sender, reader, Sender::write_timeout + 1s);
+	EXPECT_LT(took, Sender::write_timeout + 1s);
+}

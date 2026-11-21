@@ -6,6 +6,8 @@ import channel;
 import protocol;
 import logger;
 
+export enum class SenderKind { Subscriber, Response };
+
 export class Sender{
     private:
         Fifo writer{{.write = true}};
@@ -13,6 +15,7 @@ export class Sender{
         std::shared_ptr<chan::Channel<std::vector<std::byte>>> ch;
         Logger& logger; 
         std::jthread worker_thread;
+        SenderKind kind;
         auto run(){
             for(;;){
                 auto rcv = ch->receive();
@@ -23,6 +26,9 @@ export class Sender{
                         ch->close();
                         break; 
                     }
+                }
+                else if (kind == SenderKind::Response) {
+                    break;
                 }
                 else {
                     auto shd = SHUTDOWN{}.serialize();
@@ -38,8 +44,9 @@ export class Sender{
         static constexpr std::chrono::milliseconds write_timeout{600};
         Sender(const Sender&) = delete;
         Sender& operator=(const Sender&) = delete;
-        static std::expected<std::unique_ptr<Sender>, std::error_code> create(const std::string& ipc_path,Logger& log){
+        static std::expected<std::unique_ptr<Sender>, std::error_code> create(const std::string& ipc_path,Logger& log, SenderKind kind = SenderKind::Subscriber){
             std::unique_ptr<Sender> self{new Sender(ipc_path,log)};
+            self->kind = kind;
             self->ch = std::make_shared<chan::Channel<std::vector<std::byte>>>();
             if (auto opened = self->writer.open_channel(ipc_path,true);!opened)
                 return std::unexpected(opened.error());
