@@ -135,11 +135,30 @@ int main(){
         .revents = 0
     };
     int poll_result;
+    bool stopping = false;
+    std::chrono::steady_clock::time_point deadline;
+    std::atomic<bool> done{false};
+    std::jthread stop_thread;
+    int poll_wait = 200;
     while(true){
-        poll_result = poll(&fds, 1, 200);
-        if (sigint_stop_requested()){
-            logger.log(Level::Info, "Main thread", "Keyboard Interrupt...");
-            return 1;
+        poll_result = poll(&fds, 1, poll_wait);
+        if (stopping && done.load()){
+            break;
+        }
+        if (stopping && std::chrono::steady_clock::now() >= deadline){
+            logger.log(Level::Warn, "Main thread", "Shutdown did not finish within the 5 s deadline");
+            break;
+        }
+        if (sigint_stop_requested() && !stopping){
+            stopping = true;
+            deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            logger.log(Level::Info, "Main thread", "Keyboard Interrupt... Clean up started");
+            registry.stop_all();
+            poll_wait = 50;
+            stop_thread = std::jthread([&senders,&done](){
+                senders.stop();
+                done.store(true);
+            });
         }
         if (poll_result > 0){
             if (fds.revents & POLLIN){
@@ -160,17 +179,10 @@ int main(){
         }
         if (poll_result == -1){
             const int error = errno;
-            if (error == EINTR){
-                if (sigint_stop_requested()){
-                    logger.log(Level::Info, "Main thread", "Keyboard Interrupt...");
-                    return 1;
-                }
-            }
-            else{
+            if (error != EINTR){
                 logger.log(Level::Error, "Main thread(server endpoint reader)", std::format("Poll Error: {}", std::error_code{error, std::generic_category()}.message()));
                 return 3;
-                }
-
+            }
         }
 
     }
