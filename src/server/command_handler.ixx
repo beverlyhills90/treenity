@@ -37,149 +37,212 @@ private:
 		return response;
 	}
 
-	std::optional<RESPONSE> handle_create(const ServerCommand &command){
+	void send_response(const std::string& reply_path, const RESPONSE& response){
+		auto sender = Sender::create(reply_path, logger, SenderKind::Response);
+		if (!sender) {
+			logger.log(Level::Warn, "Command handler", std::format("Failed to open reply FIFO {:?}: {}",
+				reply_path, sender.error().message()));
+			return;
+		}
+
+		const auto queue = sender.value()->channel();
+		if (!queue->send(response.serialize())) {
+			logger.log(Level::Warn, "Command handler", std::format("Failed to queue response for {:?}", reply_path));
+			return;
+		}
+		queue->close();
+		if (!senders.add(std::format("reply:{}", reply_path), std::move(sender.value())))
+			logger.log(Level::Warn, "Command handler", std::format("Sender owner rejected reply for {:?}", reply_path));
+	}
+
+	void handle_create(const ServerCommand &command){
 		const auto& create = std::get<CREATE>(command);
 
 		if (!validate_fifo_path(create.reply_path)){
 			logger.log(Level::Warn, "Command handler", std::format("Invalid reply FIFO path {:?}", create.reply_path));
-			return std::nullopt;
+			return;
 		}
 
 		const auto res = registry.register_topic(create.topic, client_map);
+		RESPONSE response;
 		if (res == 2)
-			return create_response(CREATE::type, res, "Topic already exists.");
+			response = create_response(CREATE::type, res, "Topic already exists.");
 		if (res == 1)
-			return create_response(CREATE::type, res, "Forbidden topic name.");
+			response = create_response(CREATE::type, res, "Forbidden topic name.");
 		if (res == 0)
-			return create_response(CREATE::type, res, "");
-
-		return std::nullopt;
+			response =  create_response(CREATE::type, res, "");
+		send_response(create.reply_path, response);
 	}
 
-	std::optional<RESPONSE> handle_list(const ServerCommand &command){
+	void handle_list(const ServerCommand &command){
 		const auto& list_command = std::get<LIST>(command);
 
 		if (!validate_fifo_path(list_command.reply_path)){
 			logger.log(Level::Warn, "Command handler", std::format("Invalid reply FIFO path {:?}", list_command.reply_path));
-			return std::nullopt;
+			return;
 		}
 
 		auto topics = registry.get_topics_list();
 		auto text = topics
 				| std::views::join_with(',')
 				| std::ranges::to<std::string>();
-
-		return create_response(LIST::type, 0, text);
+		send_response(list_command.reply_path, create_response(LIST::type, 0, text));
 	}
 
-	std::optional<RESPONSE> handle_info(const ServerCommand &command){
+	void handle_info(const ServerCommand &command){
 		const auto &info_command = std::get<INFO>(command);
 		if (!validate_fifo_path(info_command.reply_path)){
-		    logger.log(Level::Warn, "Command handler", std::format("Invalid reply FIFO path {:?}", info_command.reply_path));
-			return std::nullopt;
+		    logger.log(Level::Warn, "Command handler", std::format("Invalid reply FIFO path {:?}",
+				info_command.reply_path));
+			return;
 		}
-		if (!validate_client_id(info_command.client_id)){
-			return create_response(INFO::type, 1, "Invalid client ID format.");
+		RESPONSE response;
+		if (!validate_client_id(info_command.client_id)) {
+			response = create_response(INFO::type, 1, "Invalid client ID format.");
+		} else {
+			const auto client_info = client_map.find(info_command.client_id);
+			if (!client_info.has_value()) {
+				response = create_response(INFO::type, 2, "Client not found.");
+			} else {
+				nlohmann::json data = {
+					{"client", info_command.client_id},
+					{"topic", client_info->topic},
+					{"offset", client_info->offset},
+					{"prefix", client_info->prefix},
+					{"ipc", client_info->ipc_path}
+				};
+				std::string text = data.dump();
+				response = create_response(INFO::type, 0, text);
+			}
 		}
-		const auto client_info = client_map.find(info_command.client_id);
-		if (!client_info.has_value()){
-			return create_response(INFO::type, 2, "Client not found.");
-		}
-		nlohmann::json data = {
-			{"client", info_command.client_id},
-			{"topic", client_info->topic},
-			{"offset", client_info->offset},
-			{"prefix", client_info->prefix},
-			{"ipc", client_info->ipc_path}
-		};
-		std::string text = data.dump();
-		return create_response(INFO::type, 0, text);
+		send_response(info_command.reply_path, response);
 	}
 
-	std::optional<RESPONSE> handle_produce_o(const ServerCommand &command){
+	void handle_produce_o(const ServerCommand &command){
 		const auto& produce_o_command = std::get<PRODUCE_OPEN>(command);
 		if (!validate_fifo_path(produce_o_command.reply_path)){
             logger.log(Level::Warn, "Command handler", std::format("Invalid reply FIFO path {:?}", produce_o_command.reply_path));
-			return std::nullopt;
+			return;
 		}
-		if (!validate_topic_name(produce_o_command.topic))
-			return create_response(PRODUCE_OPEN::type, 1, "Invalid topic name.");
-		const auto topic = registry.find_topic(produce_o_command.topic);
-		if (topic != nullptr){
-			return create_response(PRODUCE_OPEN::type, 0 , "");
+
+		RESPONSE response;
+		if (!validate_topic_name(produce_o_command.topic)) {
+			response = create_response(PRODUCE_OPEN::type, 1, "Invalid topic name.");
+		} else {
+			const auto topic = registry.find_topic(produce_o_command.topic);
+			if (topic != nullptr)
+				response = create_response(PRODUCE_OPEN::type, 0, "");
+			else
+				response = create_response(PRODUCE_OPEN::type, 2, "Topic not found.");
 		}
-		return create_response(PRODUCE_OPEN::type, 2, "Topic not found.");
+		send_response(produce_o_command.reply_path, response);
 	}
 
-	std::optional<RESPONSE> handle_produce(const ServerCommand &command){
+	void handle_produce(const ServerCommand &command){
 		const auto& produce_command = std::get<PRODUCE>(command);
 		if (!validate_fifo_path(produce_command.reply_path)){
 		    logger.log(Level::Warn, "Command handler", std::format("Invalid reply FIFO path {:?}", produce_command.reply_path));
-			return std::nullopt;
+			return;
 		}
-		if (!validate_topic_name(produce_command.topic))
-			return create_response(PRODUCE::type, 1, "Invalid topic name.");
+		if (!validate_topic_name(produce_command.topic)) {
+			send_response(produce_command.reply_path, create_response(PRODUCE::type, 1, "Invalid topic name."));
+			return;
+		}
 		//Not sure if value + key len has to be checked on entry.
-		auto const res =  registry.find_topic(produce_command.topic);
-		if (res == nullptr)
-			return create_response(PRODUCE::type, 2, "Topic not found.");
+		auto* topic = registry.find_topic(produce_command.topic);
+		if (topic == nullptr) {
+			send_response(produce_command.reply_path, create_response(PRODUCE::type, 2, "Topic not found."));
+			return;
+		}
 		Produce topic_produce{
 			.key=produce_command.key,
 			.value=produce_command.value
 		};
-		if(!res->send_command(topic_produce))
-			return create_response(PRODUCE::type, 3, "Failed to enqueue message.");
-		return create_response(PRODUCE::type, 0, "");
+		if (!topic->send_command(std::move(topic_produce))) {
+			send_response(produce_command.reply_path, create_response(PRODUCE::type, 3, "Failed to enqueue message."));
+			return;
+		}
+		send_response(produce_command.reply_path, create_response(PRODUCE::type, 0, ""));
 	}
 
-	std::optional<RESPONSE> handle_subscribe(const ServerCommand &command){
+	void handle_subscribe(const ServerCommand &command){
 		const auto& subscribe_command = std::get<SUBSCRIBE>(command);
 		if (!validate_fifo_path(subscribe_command.reply_path)){
 		    logger.log(Level::Warn, "Command handler", std::format("Invalid reply FIFO path {:?}", subscribe_command.reply_path));
-			return std::nullopt;
+			return;
 		}
-		if (!validate_topic_name(subscribe_command.topic))
-			return create_response(SUBSCRIBE::type, 1, "Invalid topic name.");
-		if(!validate_client_id(subscribe_command.client_id))
-			return create_response(SUBSCRIBE::type, 1, "Invalid client id.");
+		if (!validate_topic_name(subscribe_command.topic)){
+			send_response(subscribe_command.reply_path, create_response(SUBSCRIBE::type, 1, "Invalid topic name."));
+			return;
+		}
+		else if(!validate_client_id(subscribe_command.client_id)){
+			send_response(subscribe_command.reply_path, create_response(SUBSCRIBE::type, 1, "Invalid client id."));
+			return;
+		}
 
 		auto const topic_res = registry.find_topic(subscribe_command.topic);
-		if (topic_res == nullptr)
-			return create_response(SUBSCRIBE::type, 2, "Topic not found.");
-		auto const is_active = client_map.find(subscribe_command.client_id);
-		if(is_active.has_value() && is_active->channel && !is_active->channel->is_close())
-			return create_response(SUBSCRIBE::type, 2, "Client has an active subscribe.");
-		
-		auto sender = Sender::create(subscribe_command.reply_path,logger);
+		if (topic_res == nullptr){
+			send_response(subscribe_command.reply_path, create_response(SUBSCRIBE::type, 2, "Topic not found."));
+			return;
+		}
+		const auto& id = subscribe_command.client_id;
+		const auto& reply_path = subscribe_command.reply_path;
+		const auto previous = client_map.find(id);
+		if (previous && previous->channel && !previous->channel->is_close()){
+			send_response(subscribe_command.reply_path, create_response(SUBSCRIBE::type, 2, "Client has an active subscribe."));
+			return;
+		}
+		auto sender = Sender::create(reply_path, logger, SenderKind::PendingSubscriber);
 		if(!sender.has_value()){
             logger.log(Level::Error, "Command handler", std::format("Sender for {:?} can not be created: {}", subscribe_command.reply_path, sender.error().message()));
-			return std::nullopt;
+			return;
 		}
-		auto chan = sender.value()->channel();
+		const auto chan = sender.value()->channel();
 
-		if (!update_client_metadate(subscribe_command,chan)){
-		    logger.log(Level::Error, "Command handler", std::format("Can not create or update metadata for {}", subscribe_command.client_id));
-		    return create_response(SUBSCRIBE::type , 3, std::format("Can not create or update metadata for {}({})",subscribe_command.client_id,subscribe_command.reply_path));
+		// A closed Sender may still have an entry in the old topic's trie.
+		if (previous && previous->channel) {
+			if (auto* old_topic = registry.find_topic(previous->topic)) {
+				old_topic->send_command(Unsubscribe{.client_id = id, .prefix = previous->prefix});
+			}
 		}
 
 		Subscribe topic_command{
-			.client_id = subscribe_command.client_id,
-			.prefix = subscribe_command.prefix
+			.client_id = id,
+			.prefix = subscribe_command.prefix,
+			.finish = [&](bool inserted) {
+				if (!inserted) {
+					chan->send(create_response(SUBSCRIBE::type, 3, "Failed to register subscription.").serialize());
+					return false;
+				}
+				if (!update_client_metadate(subscribe_command, chan)) {
+					logger.log(Level::Error, "Command handler", std::format("Can not create or update metadata for {}", id));
+					chan->send(create_response(SUBSCRIBE::type, 3, std::format("Can not create or update metadata for {}({})", id, reply_path)).serialize());
+					return false;
+				}
+				if (!senders.add(id, std::move(sender.value()))) {
+					const auto error = std::format("Fail to add sender for {}({:?})", id, reply_path);
+					logger.log(Level::Error, "Command handler", error);
+					rollback_card(id, previous);
+					send_response(reply_path, create_response(SUBSCRIBE::type, 3, error));
+					return false;
+				}
+				if (!chan->send(create_response(SUBSCRIBE::type, 0, "").serialize())) {
+					rollback_card(id, previous);
+					senders.remove(id);
+					return false;
+				}
+				return true;
+			},
 		};
-		if (!topic_res->send_command(topic_command)){
-			logger.log(Level::Error, "Command handler", std::format("Subscribe for {:?} can not be enqueued to topic {:?}", subscribe_command.client_id, subscribe_command.topic));
-			rollback_card(subscribe_command.client_id, is_active);
-			return create_response(SUBSCRIBE::type , 3, "Failed to enqueue message.");
+		auto done = topic_command.done.get_future();
+		if (!topic_res->send_command(std::move(topic_command))) {
+			logger.log(Level::Error, "Command handler", std::format("Subscribe for {:?} can not be enqueued to topic {:?}", id, subscribe_command.topic));
+			chan->send(create_response(SUBSCRIBE::type, 3, "Failed to enqueue message.").serialize());
+			return;
 		}
 
-		if(!senders.add(subscribe_command.client_id, std::move(sender.value()))){
-		    logger.log(Level::Error, "Command handler", std::format("Fail to add sender for {}({:?})",subscribe_command.client_id,subscribe_command.reply_path));
-			rollback_card(subscribe_command.client_id, is_active);
-			topic_res->send_command(Unsubscribe{.client_id=subscribe_command.client_id,.prefix=subscribe_command.prefix});
-			return create_response(SUBSCRIBE::type , 3, std::format("Fail to add sender for {}({:?})",subscribe_command.client_id,subscribe_command.reply_path));
-		}
-		
-		return create_response(SUBSCRIBE::type, 0, "");
+		// The callback borrows this invocation's state until Topic finishes it.
+		done.get();
 	}
 
 	std::optional<RESPONSE> handle_commit(const ServerCommand &command){
@@ -204,38 +267,45 @@ private:
 	}
 
 	std::optional<RESPONSE> handle_disconnect(const ServerCommand &command){
-		const auto dis_command = std::get<DISCONNECT>(command);
-		if(!validate_client_id(dis_command.client_id)){
-			logger.log(Level::Warn, "Command handler", std::format("Invalid client id {:?}", dis_command.client_id));
+		const auto& id = std::get<DISCONNECT>(command).client_id;
+		if (!validate_client_id(id)) {
+			logger.log(Level::Warn, "Command handler", std::format("Invalid client id {:?}", id));
 			return std::nullopt;
 		}
-		auto client = client_map.find(dis_command.client_id);
-		if (!client.has_value()){
-			logger.log(Level::Warn, "Command handler", std::format("Client {:?} not found", dis_command.client_id));
+		auto client = client_map.find(id);
+		if (!client) {
+			logger.log(Level::Warn, "Command handler", std::format("Client {:?} not found", id));
 			return std::nullopt;
 		}
-		if (!(client->channel && !client->channel->is_close())){
-			logger.log(Level::Warn, "Command handler", std::format("Client {:?} is not active, nothing to disconnect", dis_command.client_id));
+		if (!client->channel) {
+			logger.log(Level::Warn, "Command handler", std::format("Client {:?} is not active, nothing to disconnect", id));
 			return std::nullopt;
 		}
-		const auto topic = registry.find_topic(client->topic);
-		if (!topic){
-		    logger.log(Level::Warn, "Command handler", std::format("Topic is not found for client:{}", dis_command.client_id));
-			if (!senders.remove(dis_command.client_id))
-				logger.log(Level::Error, "Command handler", std::format("Sender of {:?} can not be removed", dis_command.client_id));
-			client.value().channel = std::nullptr_t();
-			if (!client_map.update(dis_command.client_id, *client))
-				logger.log(Level::Error, "Command handler", std::format("Card of {:?} can not be updated after disconnect", dis_command.client_id));
-			return std::nullopt;
+
+		if (auto* topic = registry.find_topic(client->topic)) {
+			Unsubscribe unsubscribe{
+				.client_id = id,
+				.prefix = client->prefix,
+				.done = std::promise<void>{}
+			};
+			auto done = unsubscribe.done->get_future();
+			if (topic->send_command(std::move(unsubscribe))) {
+				done.get();
+			} else {
+				logger.log(Level::Warn, "Command handler", std::format("Unsubscribe for {:?} can not be enqueued to topic {:?}", id, client->topic));
+			}
+		} else {
+			logger.log(Level::Warn, "Command handler", std::format("Topic {:?} not found for client {:?}", client->topic, id));
 		}
-		if(!topic->send_command(Unsubscribe{.client_id=dis_command.client_id,.prefix=client->prefix})){
-		    logger.log(Level::Warn, "Command handler", std::format("Client {:?} can not be disconnected", dis_command.client_id));
+
+		client->channel->close();
+		if (!senders.remove(id)) {
+			logger.log(Level::Error, "Command handler", std::format("Sender of {:?} can not be removed", id));
 		}
-		if (!senders.remove(dis_command.client_id))
-			logger.log(Level::Error, "Command handler", std::format("Sender of {:?} can not be removed", dis_command.client_id));
-		client.value().channel = std::nullptr_t();
-		if (!client_map.update(dis_command.client_id, *client))
-			logger.log(Level::Error, "Command handler", std::format("Card of {:?} can not be updated after disconnect", dis_command.client_id));
+		client->channel.reset();
+		if (!client_map.update(id, *client)) {
+			logger.log(Level::Error, "Command handler", std::format("Card of {:?} can not be updated after disconnect", id));
+		}
 		return std::nullopt;
 	}
 
@@ -299,20 +369,20 @@ public:
 
 	std::optional<RESPONSE> handle(const ServerCommand &command){
 		if (std::holds_alternative<CREATE>(command))
-			return handle_create(command);
-		if (std::holds_alternative<LIST>(command))
-			return handle_list(command);
-		if (std::holds_alternative<INFO>(command))
-			return handle_info(command);
-		if (std::holds_alternative<PRODUCE_OPEN>(command))
-			return handle_produce_o(command);
-		if (std::holds_alternative<PRODUCE>(command))
-			return handle_produce(command);
-		if (std::holds_alternative<SUBSCRIBE>(command))
-			return handle_subscribe(command);
-		if (std::holds_alternative<COMMIT>(command))
+			handle_create(command);
+		else if (std::holds_alternative<LIST>(command))
+			handle_list(command);
+		else if (std::holds_alternative<INFO>(command))
+			handle_info(command);
+		else if (std::holds_alternative<PRODUCE_OPEN>(command))
+			handle_produce_o(command);
+		else if (std::holds_alternative<PRODUCE>(command))
+			handle_produce(command);
+		else if (std::holds_alternative<SUBSCRIBE>(command))
+			handle_subscribe(command);
+		else if (std::holds_alternative<COMMIT>(command))
 			return handle_commit(command);
-		if (std::holds_alternative<DISCONNECT>(command))
+		else if (std::holds_alternative<DISCONNECT>(command))
 			return handle_disconnect(command);
 		return std::nullopt;
 	}
