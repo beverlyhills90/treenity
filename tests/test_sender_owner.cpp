@@ -64,14 +64,14 @@ protected:
         }
 
         // Creates the FIFO, opens its read end, then the Sender (a reader must exist first, or ENXIO).
-        void Connect(Client& client, const std::string& name) {
+        void Connect(Client& client, const std::string& name, SenderKind kind = SenderKind::Subscriber) {
                 const auto path = (directory / name).string();
                 const auto created = client.reader.create_channel(path);
                 ASSERT_TRUE(created.has_value()) << created.error().message();
                 const auto opened = client.reader.open_channel(path, true);
                 ASSERT_TRUE(opened.has_value()) << opened.error().message();
 
-                auto sender = Sender::create(path, logger);
+                auto sender = Sender::create(path, logger, kind);
                 ASSERT_TRUE(sender.has_value()) << sender.error().message();
                 client.sender = std::move(*sender);
                 client.ch = client.sender->channel();
@@ -106,7 +106,7 @@ static std::vector<std::byte> read_all(Fifo& reader) {
 
 TEST_F(SenderOwnerTest, AddDelivers) {
         Client a;
-        ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
+        ASSERT_NO_FATAL_FAILURE(Connect(a, "a", SenderKind::PendingSubscriber));
 
         SenderOwner owner;
         ASSERT_TRUE(owner.add("a", std::move(a.sender)));
