@@ -21,6 +21,9 @@ export class SenderOwner{
         auto run(){
             for(;;){
                 if (auto rcv = ch.receive();!rcv){
+                    for(const auto& s : smap){
+                        s.second->channel()->close();
+                    }
                     smap.clear();
                     return ;
                 }
