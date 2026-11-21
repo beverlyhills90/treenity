@@ -245,41 +245,39 @@ private:
 		done.get();
 	}
 
-	std::optional<RESPONSE> handle_commit(const ServerCommand &command){
+	void handle_commit(const ServerCommand &command){
 		const auto commit_command = std::get<COMMIT>(command);
 		if(!validate_client_id(commit_command.client_id)){
 			logger.log(Level::Warn, "Command handler", std::format("Invalid client id {:?}, offset not updated", commit_command.client_id));
-			return std::nullopt;
+			return;
 		}
 		auto client_search = client_map.find(commit_command.client_id);
 		if (!client_search.has_value()){
 			logger.log(Level::Warn, "Command handler", std::format("Client {:?} does not exist, offset not updated", commit_command.client_id));
-			return std::nullopt;
+			return;
 		}
 		if(!(client_search->channel && !client_search->channel->is_close())){
 			logger.log(Level::Warn, "Command handler", std::format("Client {:?} is not active, offset not updated", commit_command.client_id));
-			return std::nullopt;
+			return;
 		}
 		client_search->offset = commit_command.next_offset;
 		client_map.update(commit_command.client_id, client_search.value());
-
-		return std::nullopt;
 	}
 
-	std::optional<RESPONSE> handle_disconnect(const ServerCommand &command){
+	void handle_disconnect(const ServerCommand &command){
 		const auto& id = std::get<DISCONNECT>(command).client_id;
 		if (!validate_client_id(id)) {
 			logger.log(Level::Warn, "Command handler", std::format("Invalid client id {:?}", id));
-			return std::nullopt;
+			return;
 		}
 		auto client = client_map.find(id);
 		if (!client) {
 			logger.log(Level::Warn, "Command handler", std::format("Client {:?} not found", id));
-			return std::nullopt;
+			return;
 		}
 		if (!client->channel) {
 			logger.log(Level::Warn, "Command handler", std::format("Client {:?} is not active, nothing to disconnect", id));
-			return std::nullopt;
+			return;
 		}
 
 		if (auto* topic = registry.find_topic(client->topic)) {
@@ -306,7 +304,6 @@ private:
 		if (!client_map.update(id, *client)) {
 			logger.log(Level::Error, "Command handler", std::format("Card of {:?} can not be updated after disconnect", id));
 		}
-		return std::nullopt;
 	}
 
 	void rollback_card(const std::string& client_id, const std::optional<SubscriberCard>& previous){
@@ -354,7 +351,7 @@ public:
 	logger(logger)
 	{}
 
-	std::optional<RESPONSE> handle(const ServerCommand &command){
+	void handle(const ServerCommand &command){
 		if (std::holds_alternative<CREATE>(command))
 			handle_create(command);
 		else if (std::holds_alternative<LIST>(command))
@@ -368,9 +365,8 @@ public:
 		else if (std::holds_alternative<SUBSCRIBE>(command))
 			handle_subscribe(command);
 		else if (std::holds_alternative<COMMIT>(command))
-			return handle_commit(command);
+			handle_commit(command);
 		else if (std::holds_alternative<DISCONNECT>(command))
-			return handle_disconnect(command);
-		return std::nullopt;
+			handle_disconnect(command);
 	}
 };

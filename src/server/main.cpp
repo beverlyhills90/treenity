@@ -1,4 +1,3 @@
-#include <optional>
 #include <poll.h>
 #include <sys/poll.h>
 #include <unistd.h>
@@ -9,7 +8,6 @@ import trie;
 import fifo;
 import hash_map;
 import topic;
-import subscriber_sender;
 import topic_registry;
 import command_handler;
 import frame_parser;
@@ -26,19 +24,15 @@ std::uint32_t u32(const std::uint32_t pos, std::span<std::byte> buffer){
     return v;
 }
 
-std::optional<RESPONSE> check_server_frame(const Frame &command, ServerRequestHandler &command_handler,Logger& logger){
-    auto response = std::visit([&command_handler,&logger](const auto& value) -> std::optional<RESPONSE>{
+void dispatch_server_frame(const Frame &command, ServerRequestHandler &command_handler, Logger& logger){
+    std::visit([&command_handler,&logger](const auto& value){
         if constexpr (requires {command_handler.handle(value);}) {
-            return command_handler.handle(value);
+            command_handler.handle(value);
         }
         else {
-            logger.log(Level::Warn, "Check server frame", "Unexpected frame type for server.");            
-            return std::nullopt;
+            logger.log(Level::Warn, "Check server frame", "Unexpected frame type for server.");
         }
-    },
-    command
-    );
-    return response;
+    }, command);
 }
 
 std::expected<void, std::error_code> server_read_loop(Fifo& server_fifo,
@@ -80,10 +74,7 @@ std::expected<void, std::error_code> server_read_loop(Fifo& server_fifo,
                 pos = pos + frame_size + 5;
                 continue;
             }
-            auto response = check_server_frame(command.value(), command_handler,logger);
-            if (response.has_value()){
-                //responce logic
-            }
+            dispatch_server_frame(command.value(), command_handler, logger);
             pos = pos + frame_size + 5;
         }
     }
