@@ -42,4 +42,10 @@ public:
 		return topic_list;
 	}
 
+	auto stop_all() -> void{
+	    for(auto& t : topics){
+			t.second.stop();
+		}
+	}
+
 };
