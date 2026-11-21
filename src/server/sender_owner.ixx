@@ -28,12 +28,13 @@ export class SenderOwner{
                     switch (rcv->index()) {
                         case 0:{
                             auto add = std::move(std::get<0>(*rcv));
+                            add.sender->activate_subscription();
                             if (auto s = smap.find(add.id);s == smap.end())
                                 smap.insert(smap.end(), std::pair<std::string, std::unique_ptr<Sender>>(std::move(add.id),std::move(add.sender)));
                             else
                                 s->second = std::move(add.sender);
                             break;
-                        }       
+                        }
                         case 1:{
                                 auto rm = std::move(std::get<1>(*rcv));
                                 smap.erase(rm.id);
@@ -44,7 +45,7 @@ export class SenderOwner{
                         return kv.second->channel()->is_close();
                     });
                 }
-                
+
             }
         }
     public:
@@ -58,16 +59,17 @@ export class SenderOwner{
         SenderOwner &operator=(const SenderOwner&)= delete;
         SenderOwner(SenderOwner&&) = delete;
         SenderOwner &operator=(SenderOwner&&)= delete;
-        
-    
+
+
         auto add(std::string id, std::unique_ptr<Sender> sender) -> bool{
             return ch.send(Add{.id=std::move(id),.sender=std::move(sender)});
         }
-    
+
         auto remove(std::string id) -> bool{
             return ch.send(Remove{.id=std::move(id)});
         }
-    
+
+
         // Returns only after the owner thread has destroyed every Sender.
         auto stop(){
             ch.close();

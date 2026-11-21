@@ -6,16 +6,16 @@ import channel;
 import protocol;
 import logger;
 
-export enum class SenderKind { Subscriber, Response };
+export enum class SenderKind { Subscriber, Response, PendingSubscriber };
 
 export class Sender{
     private:
         Fifo writer{{.write = true}};
         std::string ipc_path;
         std::shared_ptr<chan::Channel<std::vector<std::byte>>> ch;
-        Logger& logger; 
+        Logger& logger;
+        std::atomic<SenderKind> kind;
         std::jthread worker_thread;
-        SenderKind kind;
         auto run(){
             for(;;){
                 auto rcv = ch->receive();
@@ -24,10 +24,10 @@ export class Sender{
                     if (auto writed=writer.write_with_timeout(sv,write_timeout); !writed){
                         logger.log(Level::Error, std::format("Sender {}",ipc_path), writed.error().code.message());
                         ch->close();
-                        break; 
+                        break;
                     }
                 }
-                else if (kind == SenderKind::Response) {
+                else if (kind.load() != SenderKind::Subscriber) {
                     break;
                 }
                 else {
@@ -38,15 +38,21 @@ export class Sender{
                 }
             }
         }
-        
+
         Sender(std::string ipc_path,Logger& log):ipc_path(std::move(ipc_path)),logger(log){};
     public:
         static constexpr std::chrono::milliseconds write_timeout{600};
         Sender(const Sender&) = delete;
         Sender& operator=(const Sender&) = delete;
+
+        void activate_subscription() noexcept {
+            if (kind.load() == SenderKind::PendingSubscriber)
+                kind.store(SenderKind::Subscriber);
+        }
+
         static std::expected<std::unique_ptr<Sender>, std::error_code> create(const std::string& ipc_path,Logger& log, SenderKind kind = SenderKind::Subscriber){
             std::unique_ptr<Sender> self{new Sender(ipc_path,log)};
-            self->kind = kind;
+            self->kind.store(kind);
             self->ch = std::make_shared<chan::Channel<std::vector<std::byte>>>();
             if (auto opened = self->writer.open_channel(ipc_path,true);!opened)
                 return std::unexpected(opened.error());
