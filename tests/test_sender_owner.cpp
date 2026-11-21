@@ -342,6 +342,68 @@ TEST_F(SenderOwnerTest, StopWithStuckClientIsBounded) {
         EXPECT_EQ(*got, concat({msg(1, "k", "v"), shutdown_frame()}));
 }
 
+// Fills the client's FIFO through a second writer until it would block, so the
+// Sender itself has nothing queued and blocks only on its final SHUTDOWN.
+static void fill_fifo(const std::filesystem::path& path) {
+        Fifo filler{{.write = true}};
+        const auto opened = filler.open_channel(path.string(), true);
+        ASSERT_TRUE(opened.has_value()) << opened.error().message();
+        const std::string chunk(512, 'x');
+        for (;;) {
+                const auto written = filler.write_to_channel(chunk);
+                if (!written) {
+                        ASSERT_EQ(written.error().code, std::make_error_code(std::errc::resource_unavailable_try_again))
+                                << written.error().code.message();
+                        return;
+                }
+        }
+}
+
+// The server has one 5 s deadline for the whole shutdown (PROTOCOL.md:400-402).
+// Clients whose FIFO is full when stop() is called must be waited for at the same
+// time, not one after another: 8 of them one by one take 8 * write_timeout = 4.8 s.
+TEST_F(SenderOwnerTest, StopWaitsForStuckClientsInParallel) {
+        using namespace std::chrono_literals;
+        constexpr std::size_t stuck_count = 8;
+        std::array<Client, stuck_count> stuck;
+        Client healthy;
+
+        SenderOwner owner;
+        for (std::size_t i = 0; i < stuck.size(); ++i) {
+                const auto id = std::format("stuck{}", i);
+                ASSERT_NO_FATAL_FAILURE(Connect(stuck[i], id));
+                ASSERT_NO_FATAL_FAILURE(fill_fifo(directory / id));
+                ASSERT_TRUE(owner.add(id, std::move(stuck[i].sender)));
+        }
+        ASSERT_NO_FATAL_FAILURE(Connect(healthy, "healthy"));
+        ASSERT_TRUE(owner.add("healthy", std::move(healthy.sender)));
+        ASSERT_TRUE(healthy.ch->send(msg(1, "k", "v")));
+
+        const auto bound = Sender::write_timeout + 1s;
+        const auto started = std::chrono::steady_clock::now();
+        auto stopped = std::async(std::launch::async, [&] { owner.stop(); });
+        if (stopped.wait_for(bound) != std::future_status::ready) {
+                ADD_FAILURE() << "stop() with " << stuck_count << " stuck clients did not return within "
+                              << bound.count() << " ms";
+                // Unblock blocking Senders so the test binary does not hang.
+                std::array<std::byte, 4096> buf;
+                while (stopped.wait_for(1ms) != std::future_status::ready)
+                        for (auto& c : stuck)
+                                (void)c.reader.read_from_channel(buf);
+        }
+        stopped.get();
+        const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - started);
+        RecordProperty("stop_ms", static_cast<int>(took.count()));
+
+        for (std::size_t i = 0; i < stuck.size(); ++i)
+                EXPECT_TRUE(stuck[i].ch->is_close()) << "stuck client " << i;
+
+        const auto got = read_now(healthy.reader);
+        ASSERT_TRUE(got.has_value()) << "healthy Sender still alive after stop(): " << got.error().message();
+        EXPECT_EQ(*got, concat({msg(1, "k", "v"), shutdown_frame()}));
+}
+
 TEST_F(SenderOwnerTest, DestructorShutsDownAll) {
         Client a, b;
         ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));

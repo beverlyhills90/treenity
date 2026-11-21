@@ -42,7 +42,7 @@ std::optional<RESPONSE> check_server_frame(const Frame &command, ServerRequestHa
 }
 
 std::expected<void, std::error_code> server_read_loop(Fifo& server_fifo,
-                            FrameParser& frame_parser, ServerRequestHandler& command_handler,Logger& logger){
+                            FrameParser& frame_parser, ServerRequestHandler& command_handler,Logger& logger,bool stopping){
     std::array<std::byte, 4096> buffer;
     std::uint32_t pos = 0;
     const auto read_res = server_fifo.read_from_channel(buffer);
@@ -74,6 +74,11 @@ std::expected<void, std::error_code> server_read_loop(Fifo& server_fifo,
             if (!command.has_value()){
                 logger.log(Level::Error, "server read loop", "Frame Dispatcher Error.");
                 return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+            }
+            if(stopping && !std::holds_alternative<COMMIT>(command.value())) {
+                logger.log(Level::Info, "server read loop", std::format("Request type {} ignored: server is stopping", std::to_integer<int>(frame[0])));
+                pos = pos + frame_size + 5;
+                continue;
             }
             auto response = check_server_frame(command.value(), command_handler,logger);
             if (response.has_value()){
@@ -135,15 +140,34 @@ int main(){
         .revents = 0
     };
     int poll_result;
+    bool stopping = false;
+    std::chrono::steady_clock::time_point deadline;
+    std::atomic<bool> done{false};
+    std::jthread stop_thread;
+    int poll_wait = 200;
     while(true){
-        poll_result = poll(&fds, 1, 200);
-        if (sigint_stop_requested()){
-            logger.log(Level::Info, "Main thread", "Keyboard Interrupt...");
-            return 1;
+        poll_result = poll(&fds, 1, poll_wait);
+        if (stopping && done.load()){
+            break;
+        }
+        if (stopping && std::chrono::steady_clock::now() >= deadline){
+            logger.log(Level::Warn, "Main thread", "Shutdown did not finish within the 5 s deadline");
+            break;
+        }
+        if (sigint_stop_requested() && !stopping){
+            stopping = true;
+            deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            logger.log(Level::Info, "Main thread", "Keyboard Interrupt... Clean up started");
+            registry.stop_all();
+            poll_wait = 50;
+            stop_thread = std::jthread([&senders,&done](){
+                senders.stop();
+                done.store(true);
+            });
         }
         if (poll_result > 0){
             if (fds.revents & POLLIN){
-                const auto read_res = server_read_loop(main_fifo, frame_parser, command_handler,logger);
+                const auto read_res = server_read_loop(main_fifo, frame_parser, command_handler,logger,stopping);
                 if(!read_res){
                     logger.log(Level::Error, "Main thread(server endpoint reader)", "fatal error on read");
                     return 3;
@@ -160,17 +184,10 @@ int main(){
         }
         if (poll_result == -1){
             const int error = errno;
-            if (error == EINTR){
-                if (sigint_stop_requested()){
-                    logger.log(Level::Info, "Main thread", "Keyboard Interrupt...");
-                    return 1;
-                }
-            }
-            else{
+            if (error != EINTR){
                 logger.log(Level::Error, "Main thread(server endpoint reader)", std::format("Poll Error: {}", std::error_code{error, std::generic_category()}.message()));
                 return 3;
-                }
-
+            }
         }
 
     }
