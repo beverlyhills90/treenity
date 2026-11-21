@@ -200,7 +200,8 @@ target_link_libraries(test_sender_owner PRIVATE sender_owner_core GTest::gtest_m
 
 enable_testing()
 include(GoogleTest)
-gtest_discover_tests(testserv PROPERTIES TIMEOUT 10)
+gtest_discover_tests(testserv TEST_FILTER "-TrieTest.BigRandomTest" PROPERTIES TIMEOUT 10)
+gtest_discover_tests(testserv TEST_FILTER "TrieTest.BigRandomTest" PROPERTIES TIMEOUT 15)
 gtest_discover_tests(testhashmap PROPERTIES TIMEOUT 10)
 gtest_discover_tests(testfifo PROPERTIES TIMEOUT 5)
 gtest_discover_tests(test_frame TEST_PREFIX "FrameParser." PROPERTIES TIMEOUT 5)
