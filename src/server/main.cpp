@@ -87,7 +87,7 @@ std::expected<void, std::error_code> server_read_loop(Fifo& server_fifo,
 
 int main(){
 
-    const std::string fifo_id = std::format("./tmp/treenity.server.{}", getpid());
+    const std::string fifo_id = std::format("/tmp/treenity.server.{}", getpid());
     if (const auto signals = ignore_sigpipe(); !signals){
         std::println(std::cerr, "sigaction(SIGPIPE): {}", signals.error().message());
         return 3;
