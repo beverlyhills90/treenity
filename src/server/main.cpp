@@ -173,11 +173,11 @@ int main(){
                     return 3;
                 }
             }
-            else if (fds.revents & POLLERR){
+            if (fds.revents & POLLERR){
                 logger.log(Level::Error, "Main thread(server endpoint reader)", "Error on the channel");
                 return 3;
             }
-            else if (fds.revents & POLLNVAL){
+            if (fds.revents & POLLNVAL){
                 logger.log(Level::Error, "Main thread(server endpoint reader)", "Incorrect fd");
                 return 3;
             }
