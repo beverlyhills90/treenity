@@ -15,8 +15,61 @@ import sender_owner;
 
 using namespace std::string_literals;
 
+namespace {
+
+struct TestDirectory{
+	std::filesystem::path path;
+
+	~TestDirectory(){
+		if (!path.empty()){
+			std::error_code error;
+			std::filesystem::remove_all(path, error);
+			EXPECT_FALSE(error) << error.message();
+		}
+	}
+};
+
+void expect_fifo_response(ServerRequestHandler& handler, auto request, const RESPONSE& expected){
+	std::error_code error;
+	const auto temporary_root = std::filesystem::temp_directory_path(error);
+	ASSERT_FALSE(error) << error.message();
+	std::string pattern = (temporary_root / "treenity-response-tests-XXXXXX").string();
+	const auto created_directory = mkdtemp(pattern.data());
+	ASSERT_NE(created_directory, nullptr) << std::error_code(errno, std::generic_category()).message();
+	TestDirectory directory{created_directory};
+	request.reply_path = (directory.path / "reply").string();
+
+	Fifo reader{{.read = true, .owner = true}};
+	const auto created = reader.create_channel(request.reply_path);
+	ASSERT_TRUE(created.has_value()) << created.error().message();
+	const auto opened = reader.open_channel(request.reply_path, true);
+	ASSERT_TRUE(opened.has_value()) << opened.error().message();
+	handler.handle(request);
+
+	std::vector<std::byte> received;
+	std::array<std::byte, 256> buffer{};
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+	while (std::chrono::steady_clock::now() < deadline){
+		const auto count = reader.read_from_channel(buffer);
+		if (!count){
+			ASSERT_EQ(count.error(), std::errc::resource_unavailable_try_again);
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			continue;
+		}
+		if (*count == 0){
+			EXPECT_EQ(received, expected.serialize());
+			return;
+		}
+		const auto bytes = std::span(buffer).first(*count);
+		received.insert(received.end(), bytes.begin(), bytes.end());
+	}
+	ADD_FAILURE() << "No EOF after the response.";
+}
+
+}
+
 const CREATE create_request{
-	.reply_path = "/tmp/create_reply",
+	.reply_path = "",
 	.topic = "events"
 };
 
@@ -26,37 +79,31 @@ TEST(COMMAND_HANDLER, CreateTest){
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
 	ServerRequestHandler handler{registry, client_map, senders, logger};
-	auto res = handler.handle(create_request);
-	ASSERT_TRUE(res.has_value());
 	const RESPONSE pos_responce {
 		.request_type = CREATE::type,
 		.status = 0,
 		.text = ""
 	};
-	EXPECT_EQ(res.value(), pos_responce);
+	expect_fifo_response(handler, create_request, pos_responce);
 	const auto search_res = registry.find_topic("events");
 	ASSERT_NE(search_res, nullptr);
 
-	res = handler.handle(create_request);
-	ASSERT_TRUE(res.has_value());
 	const RESPONSE neg_response{
 		.request_type = CREATE::type,
 		.status = 2,
 		.text = "Topic already exists."
 	};
-	EXPECT_EQ(res.value(),neg_response);
+	expect_fifo_response(handler, create_request, neg_response);
 	const CREATE new_request{
-		.reply_path = "/tmp/create_reply",
+		.reply_path = "",
 		.topic = "test events"
 	};
-	res = handler.handle(new_request);
-	ASSERT_TRUE(res.has_value());
 	const RESPONSE forbidden_response{
 		.request_type = CREATE::type,
 		.status = 1,
 		.text = "Forbidden topic name."
 	};
-	EXPECT_EQ(res.value(),forbidden_response);
+	expect_fifo_response(handler, new_request, forbidden_response);
 }
 
 TEST(COMMAND_HANDLER, ExtraCreateTests){
@@ -69,15 +116,11 @@ TEST(COMMAND_HANDLER, ExtraCreateTests){
 		.reply_path = "",
 		.topic = "test"
 	};
-	auto res = handler.handle(empty_path);
-	ASSERT_FALSE(res.has_value());
-	EXPECT_EQ(res, std::nullopt);
+	handler.handle(empty_path);
+	EXPECT_EQ(registry.find_topic(empty_path.topic), nullptr);
 	empty_path.reply_path =  "/tmp/reply\0extra"s;
-	res = handler.handle(empty_path);
-	ASSERT_FALSE(res.has_value());
-	EXPECT_EQ(res, std::nullopt);
-
-
+	handler.handle(empty_path);
+	EXPECT_EQ(registry.find_topic(empty_path.topic), nullptr);
 }
 
 TEST(COMMAND_HANDLER, ListTest){
@@ -87,16 +130,14 @@ TEST(COMMAND_HANDLER, ListTest){
 	SenderOwner senders;
 	ServerRequestHandler handler{registry, client_map, senders, logger};
 	LIST command{
-		.reply_path = "test_path"
+		.reply_path = ""
 	};
-	auto res = handler.handle(command);
-	ASSERT_TRUE(res.has_value());
 	RESPONSE response{
 		.request_type = LIST::type,
 		.status = 0,
 		.text = ""
 	};
-	EXPECT_EQ(res.value(), response);
+	expect_fifo_response(handler, command, response);
 }
 
 
@@ -107,7 +148,7 @@ TEST(COMMAND_HANDLER, InfoTest){
 	SenderOwner senders;
 	ServerRequestHandler handler{registry, client_map, senders, logger};
 	INFO command{
-		.reply_path = "test_path",
+		.reply_path = "",
 		.client_id = "test_id"
 	};
 	RESPONSE response{
@@ -115,11 +156,8 @@ TEST(COMMAND_HANDLER, InfoTest){
 		.status=2,
 		.text="Client not found."
 	};
-	auto res = handler.handle(command);
-	ASSERT_TRUE(res.has_value());
-	EXPECT_EQ(res, response);
+	expect_fifo_response(handler, command, response);
 	client_map.insert("test_id", {.topic="test_topic", .offset = 2, .prefix = "", .ipc_path = "test", .channel=nullptr});
-	res = handler.handle(command);
 	RESPONSE new_responce{
 		.request_type=INFO::type,
 		.status=0,
@@ -131,8 +169,7 @@ TEST(COMMAND_HANDLER, InfoTest){
 			{"ipc", "test"}
 		}.dump()
 	};
-	ASSERT_TRUE(res.has_value());
-	EXPECT_EQ(res, new_responce);
+	expect_fifo_response(handler, command, new_responce);
 }
 
 
@@ -143,7 +180,7 @@ TEST(COMMAND_HANDLER, ProduceOpenTest){
 	SenderOwner senders;
 	ServerRequestHandler handler{registry, client_map, senders, logger};
 	PRODUCE_OPEN command{
-		.reply_path = "test_path",
+		.reply_path = "",
 		.topic = "events"
 	};
 	RESPONSE non_found_response{
@@ -157,16 +194,9 @@ TEST(COMMAND_HANDLER, ProduceOpenTest){
 		.text = ""
 	};
 
-	auto res = handler.handle(command);
-	ASSERT_TRUE(res.has_value());
-	EXPECT_EQ(res, non_found_response);
-
-	res = handler.handle(create_request);
-	ASSERT_TRUE(res.has_value());
-
-	res = handler.handle(command);
-	ASSERT_TRUE(res.has_value());
-	EXPECT_EQ(res, found_response);
+	expect_fifo_response(handler, command, non_found_response);
+	ASSERT_EQ(registry.register_topic(command.topic, client_map), 0);
+	expect_fifo_response(handler, command, found_response);
 }
 
 
@@ -177,7 +207,7 @@ TEST(COMMAND_HANDLER, ProduceTest){
 	SenderOwner senders;
 	ServerRequestHandler handler{registry, client_map, senders, logger};
 	PRODUCE produce_commmand {
-		.reply_path = "test_path",
+		.reply_path = "",
 		.topic = "events",
 		.key = "",
 		.value = "Test Message."
@@ -194,19 +224,25 @@ TEST(COMMAND_HANDLER, ProduceTest){
 		.text = ""
 	};
 
-	auto res = handler.handle(produce_commmand);
-	ASSERT_TRUE(res.has_value());
-	EXPECT_EQ(res, non_found_response);
-	res = handler.handle(create_request);
-	ASSERT_TRUE(res.has_value());
+	expect_fifo_response(handler, produce_commmand, non_found_response);
+	ASSERT_EQ(registry.register_topic(produce_commmand.topic, client_map), 0);
+	expect_fifo_response(handler, produce_commmand, found_response);
 
-	res = handler.handle(produce_commmand);
-	ASSERT_TRUE(res.has_value());
-	EXPECT_EQ(res, found_response);
+	auto invalid_command = produce_commmand;
+	invalid_command.topic = "bad topic";
+	expect_fifo_response(handler, invalid_command,
+		{.request_type = PRODUCE::type, .status = 1, .text = "Invalid topic name."});
+
+	auto* topic = registry.find_topic(produce_commmand.topic);
+	ASSERT_NE(topic, nullptr);
+	topic->stop();
+	expect_fifo_response(handler, produce_commmand,
+		{.request_type = PRODUCE::type, .status = 3, .text = "Failed to enqueue message."});
 }
 
 TEST(COMMAND_HANDLER, ListRejectsInvalidReplyPath){
-	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
+	std::ostringstream log;
+	Logger logger{log};
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
@@ -215,11 +251,14 @@ TEST(COMMAND_HANDLER, ListRejectsInvalidReplyPath){
 		.reply_path = ""
 	};
 
-	EXPECT_FALSE(handler.handle(command).has_value());
+	handler.handle(command);
+	logger.stop();
+	EXPECT_NE(log.str().find("Invalid reply FIFO path"), std::string::npos);
 }
 
 TEST(COMMAND_HANDLER, InfoRejectsInvalidReplyPath){
-	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
+	std::ostringstream log;
+	Logger logger{log};
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
@@ -229,11 +268,14 @@ TEST(COMMAND_HANDLER, InfoRejectsInvalidReplyPath){
 		.client_id = "test_id"
 	};
 
-	EXPECT_FALSE(handler.handle(command).has_value());
+	handler.handle(command);
+	logger.stop();
+	EXPECT_NE(log.str().find("Invalid reply FIFO path"), std::string::npos);
 }
 
 TEST(COMMAND_HANDLER, ProduceOpenRejectsInvalidReplyPath){
-	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
+	std::ostringstream log;
+	Logger logger{log};
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
@@ -243,11 +285,14 @@ TEST(COMMAND_HANDLER, ProduceOpenRejectsInvalidReplyPath){
 		.topic = "events"
 	};
 
-	EXPECT_FALSE(handler.handle(command).has_value());
+	handler.handle(command);
+	logger.stop();
+	EXPECT_NE(log.str().find("Invalid reply FIFO path"), std::string::npos);
 }
 
 TEST(COMMAND_HANDLER, ProduceRejectsInvalidReplyPath){
-	Logger logger{std::cerr};   // declared first: the topics, the owner and its Senders hold a reference to it
+	std::ostringstream log;
+	Logger logger{log};
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
@@ -259,22 +304,12 @@ TEST(COMMAND_HANDLER, ProduceRejectsInvalidReplyPath){
 		.value = "Test Message."
 	};
 
-	EXPECT_FALSE(handler.handle(command).has_value());
+	handler.handle(command);
+	logger.stop();
+	EXPECT_NE(log.str().find("Invalid reply FIFO path"), std::string::npos);
 }
 
 namespace {
-
-struct SubscribeTestDirectory{
-	std::filesystem::path path;
-
-	~SubscribeTestDirectory(){
-		if (!path.empty()){
-			std::error_code error;
-			std::filesystem::remove_all(path, error);
-			EXPECT_FALSE(error) << error.message();
-		}
-	}
-};
 
 class SubscribeHandlerTest : public testing::Test{
 protected:
@@ -282,8 +317,9 @@ protected:
 	// the topic and Sender workers have finished, then removes the directory.
 	// The logger is destroyed last: Senders and the handler hold references to it.
 	Logger logger{std::cerr};
-	SubscribeTestDirectory directory;
+	TestDirectory directory;
 	Fifo reader{{.read = true, .owner = true}};
+	Fifo second_reader{{.read = true, .owner = true}};
 	HashMap<SubscriberCard> clients;
 	SenderOwner senders;
 	TopicRegistry registry{logger};
@@ -329,12 +365,28 @@ protected:
 		};
 	}
 
-	void expect_response(const std::optional<RESPONSE>& result,
-	                     std::uint8_t status, const std::string& text){
-		ASSERT_TRUE(result.has_value());
-		EXPECT_EQ(result->request_type, SUBSCRIBE::type);
-		EXPECT_EQ(result->status, status);
-		EXPECT_EQ(result->text, text);
+	void expect_subscribe_rejection(const SUBSCRIBE& command, std::uint8_t status, const std::string& text){
+		expect_fifo_response(handler, command, RESPONSE{.request_type = SUBSCRIBE::type, .status = status, .text = text});
+	}
+
+	void expect_subscribe_success(const SUBSCRIBE& command, Fifo& reply_reader){
+		handler.handle(command);
+		const auto expected = RESPONSE{.request_type = SUBSCRIBE::type, .status = 0, .text = ""}.serialize();
+		std::vector<std::byte> received(expected.size());
+		auto remaining = std::span{received};
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+		while (!remaining.empty() && std::chrono::steady_clock::now() < deadline){
+			const auto count = reply_reader.read_from_channel(remaining);
+			if (!count){
+				ASSERT_EQ(count.error(), std::errc::resource_unavailable_try_again);
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				continue;
+			}
+			ASSERT_GT(*count, 0u) << "Subscriber FIFO closed before the response.";
+			remaining = remaining.subspan(*count);
+		}
+		ASSERT_TRUE(remaining.empty()) << "Timed out reading the subscription response.";
+		EXPECT_EQ(received, expected);
 	}
 
 	// Active = the card has a channel and its Sender has not closed it.
@@ -398,7 +450,7 @@ TEST_F(SubscribeHandlerTest, RejectsInvalidReplyPath){
 	auto command = make_request();
 	command.reply_path = "";
 
-	EXPECT_FALSE(handler.handle(command).has_value());
+	handler.handle(command);
 	expect_no_subscription();
 }
 
@@ -406,7 +458,7 @@ TEST_F(SubscribeHandlerTest, RejectsInvalidTopicName){
 	auto command = make_request();
 	command.topic = "bad topic";
 
-	expect_response(handler.handle(command), 1, "Invalid topic name.");
+	expect_subscribe_rejection(command, 1, "Invalid topic name.");
 	expect_no_subscription();
 }
 
@@ -414,7 +466,7 @@ TEST_F(SubscribeHandlerTest, RejectsInvalidClientId){
 	auto command = make_request();
 	command.client_id = "bad id";
 
-	expect_response(handler.handle(command), 1, "Invalid client id.");
+	expect_subscribe_rejection(command, 1, "Invalid client id.");
 	expect_no_subscription();
 }
 
@@ -422,14 +474,14 @@ TEST_F(SubscribeHandlerTest, RejectsMissingTopic){
 	auto command = make_request();
 	command.topic = "missing";
 
-	expect_response(handler.handle(command), 2, "Topic not found.");
+	expect_subscribe_rejection(command, 2, "Topic not found.");
 	expect_no_subscription();
 }
 
 TEST_F(SubscribeHandlerTest, RegistersNewClientFromZero){
 	const auto command = make_request();
 
-	expect_response(handler.handle(command), 0, "");
+	expect_subscribe_success(command, reader);
 	expect_subscription(command, 0);
 }
 
@@ -438,15 +490,13 @@ TEST_F(SubscribeHandlerTest, RegistersNewClientWithExplicitOffset){
 	command.has_offset = 1;
 	command.offset = 42;
 
-	expect_response(handler.handle(command), 0, "");
+	expect_subscribe_success(command, reader);
 	expect_subscription(command, 42);
 }
 
 TEST_F(SubscribeHandlerTest, RejectsActiveClientWithoutChangingSubscription){
 	const auto first = make_request();
-	const auto result = handler.handle(first);
-	ASSERT_TRUE(result.has_value());
-	ASSERT_EQ(result->status, 0);
+	ASSERT_NO_FATAL_FAILURE(expect_subscribe_success(first, reader));
 	const auto original = clients.find(first.client_id);
 	ASSERT_TRUE(original.has_value());
 
@@ -455,7 +505,7 @@ TEST_F(SubscribeHandlerTest, RejectsActiveClientWithoutChangingSubscription){
 	duplicate.has_offset = 1;
 	duplicate.offset = 123;
 
-	expect_response(handler.handle(duplicate), 2, "Client has an active subscribe.");
+	expect_subscribe_rejection(duplicate, 2, "Client has an active subscribe.");
 	expect_subscription(first, 0);
 	// Still the first Sender's channel: the duplicate did not replace it.
 	const auto current = clients.find(first.client_id);
@@ -467,7 +517,7 @@ TEST_F(SubscribeHandlerTest, SenderFailureDoesNotCreateSubscription){
 	auto command = make_request();
 	command.reply_path = (directory.path / "missing_fifo").string();
 
-	EXPECT_FALSE(handler.handle(command).has_value());
+	handler.handle(command);
 	expect_no_subscription();
 }
 
@@ -476,7 +526,26 @@ TEST_F(SubscribeHandlerTest, QueueFailureDoesNotCreateSubscription){
 	ASSERT_NE(topic, nullptr);
 	topic->stop();
 
-	expect_response(handler.handle(make_request()), 3, "Failed to enqueue message.");
+	handler.handle(make_request());
+	const RESPONSE expected{
+		.request_type = SUBSCRIBE::type,
+		.status = 3,
+		.text = "Failed to enqueue message."
+	};
+	EXPECT_EQ(read_until_eof(), expected.serialize());
+	expect_no_subscription();
+}
+
+TEST_F(SubscribeHandlerTest, SenderOwnerFailureSendsOnlyErrorResponse){
+	senders.stop();
+	const auto request = make_request();
+	handler.handle(request);
+	const RESPONSE expected{
+		.request_type = SUBSCRIBE::type,
+		.status = 3,
+		.text = std::format("Fail to add sender for {}({:?})", request.client_id, request.reply_path)
+	};
+	EXPECT_EQ(read_until_eof(), expected.serialize());
 	expect_no_subscription();
 }
 
@@ -490,7 +559,13 @@ TEST_F(SubscribeHandlerTest, QueueFailurePreservesSavedMetadata){
 	command.has_offset = 1;
 	command.offset = 42;
 
-	expect_response(handler.handle(command), 3, "Failed to enqueue message.");
+	handler.handle(command);
+	const RESPONSE expected{
+		.request_type = SUBSCRIBE::type,
+		.status = 3,
+		.text = "Failed to enqueue message."
+	};
+	EXPECT_EQ(read_until_eof(), expected.serialize());
 	expect_saved_metadata(saved);
 	EXPECT_FALSE(is_active("client0"));
 }
@@ -499,8 +574,18 @@ TEST_F(SubscribeHandlerTest, ResumesSavedOffsetAndRefreshesConnection){
 	ASSERT_TRUE(clients.insert("client0", saved_card()));
 	const auto command = make_request();
 
-	expect_response(handler.handle(command), 0, "");
+	expect_subscribe_success(command, reader);
 	expect_subscription(command, 7);
+}
+
+TEST_F(SubscribeHandlerTest, StartsFromZeroWhenChangingTopicsWithoutOffset){
+	ASSERT_TRUE(clients.insert("client0", saved_card()));
+	ASSERT_EQ(registry.register_topic("orders", clients), 0);
+	auto command = make_request();
+	command.topic = "orders";
+
+	expect_subscribe_success(command, reader);
+	expect_subscription(command, 0);
 }
 
 TEST_F(SubscribeHandlerTest, ExplicitOffsetOverridesSavedOffset){
@@ -509,7 +594,7 @@ TEST_F(SubscribeHandlerTest, ExplicitOffsetOverridesSavedOffset){
 	command.has_offset = 1;
 	command.offset = 42;
 
-	expect_response(handler.handle(command), 0, "");
+	expect_subscribe_success(command, reader);
 	expect_subscription(command, 42);
 }
 
@@ -519,7 +604,7 @@ TEST_F(SubscribeHandlerTest, ExplicitZeroOverridesSavedOffset){
 	command.has_offset = 1;
 	command.offset = 0;
 
-	expect_response(handler.handle(command), 0, "");
+	expect_subscribe_success(command, reader);
 	expect_subscription(command, 0);
 }
 
@@ -527,118 +612,154 @@ TEST_F(SubscribeHandlerTest, FailedSenderDoesNotLeaveOldPrefix){
 	auto failed = make_request();
 	failed.reply_path = (directory.path / "missing_fifo").string();
 	failed.prefix = "old.";
-	ASSERT_FALSE(handler.handle(failed).has_value());
+	handler.handle(failed);
+	expect_no_subscription();
 
 	auto retried = make_request();
 	retried.prefix = "new.";
-	const auto subscribed = handler.handle(retried);
-	ASSERT_TRUE(subscribed.has_value());
-	ASSERT_EQ(subscribed->status, 0);
+	handler.handle(retried);
+	expect_subscription(retried, 0);
 
 	const PRODUCE unwanted{
-		.reply_path = fifo_path,
+		.reply_path = "",
 		.topic = "events",
 		.key = "old.event",
 		.value = "unexpected"
 	};
 	const PRODUCE marker{
-		.reply_path = fifo_path,
+		.reply_path = "",
 		.topic = "events",
 		.key = "new.marker",
 		.value = "marker"
 	};
-	const auto first = handler.handle(unwanted);
-	const auto second = handler.handle(marker);
-	ASSERT_TRUE(first.has_value());
-	ASSERT_TRUE(second.has_value());
-	ASSERT_EQ(first->status, 0);
-	ASSERT_EQ(second->status, 0);
+	const RESPONSE acknowledged{.request_type = PRODUCE::type, .status = 0, .text = ""};
+	expect_fifo_response(handler, unwanted, acknowledged);
+	expect_fifo_response(handler, marker, acknowledged);
 
-	const auto expected = MSG{
+	auto* topic = registry.find_topic(retried.topic);
+	ASSERT_NE(topic, nullptr);
+	topic->stop();
+	senders.stop();
+
+	auto expected = RESPONSE{.request_type = SUBSCRIBE::type, .status = 0, .text = ""}.serialize();
+	const auto message = MSG{
 		.offset = 1, .key = marker.key, .value = marker.value
 	}.serialize();
-	std::vector<std::byte> received;
-	std::array<std::byte, 256> buffer{};
-	bool marker_received = false;
-	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-	// The matching marker follows old.event in the topic's queue. Once it
-	// arrives, any wrongly delivered old-prefix message must precede it.
-	while (std::chrono::steady_clock::now() < deadline){
-		const auto count = reader.read_from_channel(buffer);
-		if (count.has_value() && *count > 0){
-			const auto bytes = std::span(buffer).first(*count);
-			received.insert(received.end(), bytes.begin(), bytes.end());
-			marker_received = std::search(received.begin(), received.end(),
-				expected.begin(), expected.end()) != received.end();
-			if (marker_received)
-				break;
-		} else if (!count.has_value()){
-			ASSERT_EQ(count.error(), std::make_error_code(std::errc::resource_unavailable_try_again));
-		}
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-	}
-	ASSERT_TRUE(marker_received) << "The synchronization message was not delivered.";
-	EXPECT_EQ(received, expected)
-		<< "The rejected old-prefix subscription affected the new connection.";
+	const auto shutdown = SHUTDOWN{}.serialize();
+	expected.insert(expected.end(), message.begin(), message.end());
+	expected.insert(expected.end(), shutdown.begin(), shutdown.end());
+	EXPECT_EQ(read_until_eof(), expected);
 }
 
 TEST_F(SubscribeHandlerTest, DisconnectReleasesActiveIdAndPreservesMetadata){
 	const auto request = make_request();
-	const auto result = handler.handle(request);
-	ASSERT_TRUE(result.has_value());
-	ASSERT_EQ(result->status, 0);
+	handler.handle(request);
+	expect_subscription(request, 0);
 	const auto saved = clients.find(request.client_id);
 	ASSERT_TRUE(saved.has_value());
+	auto* topic = registry.find_topic(request.topic);
+	ASSERT_NE(topic, nullptr);
+
+	std::promise<void> resume_topic;
+	auto resume = resume_topic.get_future().share();
+	ASSERT_TRUE(topic->send_command(Subscribe{
+		.client_id = "pause",
+		.prefix = "",
+		.finish = [resume](bool) {
+			resume.wait();
+			return false;
+		}
+	}));
+	EXPECT_TRUE(topic->send_command(Produce{.key = "user.before", .value = "value"}));
+
 	const DISCONNECT disconnect{
 		.reply_path = "",
 		.client_id = request.client_id
 	};
-
-	EXPECT_FALSE(handler.handle(disconnect).has_value());
+	auto disconnected = std::async(std::launch::async, [&] { handler.handle(disconnect); });
+	EXPECT_EQ(disconnected.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
+	resume_topic.set_value();
+	disconnected.get();
 	EXPECT_FALSE(is_active(request.client_id));
 	auto expected = *saved;
 	expected.channel = nullptr;
 	expect_saved_metadata(expected);
-	// The owner destroyed the Sender: it wrote SHUTDOWN and closed the FIFO.
-	EXPECT_EQ(read_until_eof(), SHUTDOWN{}.serialize());
+
+	auto frames = RESPONSE{.request_type = SUBSCRIBE::type, .status = 0, .text = ""}.serialize();
+	const auto message = MSG{.offset = 0, .key = "user.before", .value = "value"}.serialize();
+	const auto shutdown = SHUTDOWN{}.serialize();
+	frames.insert(frames.end(), message.begin(), message.end());
+	frames.insert(frames.end(), shutdown.begin(), shutdown.end());
+	EXPECT_EQ(read_until_eof(), frames);
 }
 
 TEST_F(SubscribeHandlerTest, SubscribeAgainAfterDisconnect){
 	auto request = make_request();
 	request.has_offset = 1;
 	request.offset = 5;
-	const auto subscribed = handler.handle(request);
-	ASSERT_TRUE(subscribed.has_value());
-	ASSERT_EQ(subscribed->status, 0);
+	handler.handle(request);
+	expect_subscription(request, 5);
 	const DISCONNECT disconnect{
 		.reply_path = "",
 		.client_id = request.client_id
 	};
-	EXPECT_FALSE(handler.handle(disconnect).has_value());
-	EXPECT_EQ(read_until_eof(), SHUTDOWN{}.serialize());
+	handler.handle(disconnect);
+	auto frames = RESPONSE{.request_type = SUBSCRIBE::type, .status = 0, .text = ""}.serialize();
+	const auto shutdown = SHUTDOWN{}.serialize();
+	frames.insert(frames.end(), shutdown.begin(), shutdown.end());
+	EXPECT_EQ(read_until_eof(), frames);
 
 	// The ID is free again and the saved offset is resumed.
 	const auto again = make_request();
-	expect_response(handler.handle(again), 0, "");
+	handler.handle(again);
 	expect_subscription(again, 5);
+	handler.handle(disconnect);
+	EXPECT_EQ(read_until_eof(), frames);
+}
+
+TEST_F(SubscribeHandlerTest, DisconnectClosesSenderAfterTopicStops){
+	const auto request = make_request();
+	handler.handle(request);
+	expect_subscription(request, 0);
+	auto* topic = registry.find_topic(request.topic);
+	ASSERT_NE(topic, nullptr);
+	topic->stop();
+
+	handler.handle(DISCONNECT{.reply_path = "", .client_id = request.client_id});
+	EXPECT_FALSE(is_active(request.client_id));
+	const auto saved = clients.find(request.client_id);
+	ASSERT_TRUE(saved.has_value());
+	EXPECT_EQ(saved->channel, nullptr);
+
+	auto frames = RESPONSE{.request_type = SUBSCRIBE::type, .status = 0, .text = ""}.serialize();
+	const auto shutdown = SHUTDOWN{}.serialize();
+	frames.insert(frames.end(), shutdown.begin(), shutdown.end());
+	EXPECT_EQ(read_until_eof(), frames);
 }
 
 TEST_F(SubscribeHandlerTest, DeadClientCanSubscribeAgain){
 	const auto first = make_request();
-	const auto subscribed = handler.handle(first);
-	ASSERT_TRUE(subscribed.has_value());
-	ASSERT_EQ(subscribed->status, 0);
+	handler.handle(first);
+	expect_subscription(first, 0);
 	const auto dead = clients.find(first.client_id);
 	ASSERT_TRUE(dead.has_value());
 	// What a Sender does when its client is gone: it closes its channel.
 	dead->channel->close();
 	ASSERT_FALSE(is_active(first.client_id));
+	ASSERT_TRUE(senders.remove(first.client_id));
 
-	expect_response(handler.handle(first), 0, "");
+	auto expected = RESPONSE{.request_type = SUBSCRIBE::type, .status = 0, .text = ""}.serialize();
+	const auto shutdown = SHUTDOWN{}.serialize();
+	expected.insert(expected.end(), shutdown.begin(), shutdown.end());
+	ASSERT_EQ(read_until_eof(), expected);
+
+	handler.handle(first);
 	expect_subscription(first, 0);
 	const auto card = clients.find(first.client_id);
 	ASSERT_TRUE(card.has_value());
 	EXPECT_NE(card->channel, dead->channel);
+	senders.stop();
+	EXPECT_EQ(read_until_eof(), expected);
 }
 
 TEST_F(SubscribeHandlerTest, DisconnectOfInactiveClientKeepsMetadata){
@@ -649,17 +770,15 @@ TEST_F(SubscribeHandlerTest, DisconnectOfInactiveClientKeepsMetadata){
 		.client_id = "client0"
 	};
 
-	EXPECT_FALSE(handler.handle(disconnect).has_value());
+	handler.handle(disconnect);
 	expect_saved_metadata(saved);
 }
 
-// TODO: Re-enable when INFO can serialize prefixes containing non-UTF-8 bytes.
-/*
-TEST_F(SubscribeHandlerTest, InfoHandlesNonUtf8PrefixWithoutThrowing){
+TEST_F(SubscribeHandlerTest, InfoReplacesInvalidUtf8InPrefix){
 	const SubscriberCard card{
 		.topic = "events",
 		.offset = 7,
-		.prefix = std::string(1, static_cast<char>(0xff)),
+		.prefix = "user.\xff.created",
 		.ipc_path = fifo_path,
 		.channel = nullptr
 	};
@@ -669,27 +788,38 @@ TEST_F(SubscribeHandlerTest, InfoHandlesNonUtf8PrefixWithoutThrowing){
 		.client_id = "client0"
 	};
 
-	EXPECT_NO_THROW({
-		const auto result = handler.handle(request);
-		EXPECT_TRUE(result.has_value());
+	expect_fifo_response(handler, request, RESPONSE{
+		.request_type = INFO::type,
+		.status = 0,
+		.text = nlohmann::json{
+			{"client", request.client_id},
+			{"topic", card.topic},
+			{"offset", card.offset},
+			{"prefix", "user.\uFFFD.created"},
+			{"ipc", card.ipc_path}
+		}.dump()
 	});
+	expect_saved_metadata(card);
 }
-*/
 
 namespace {
 
 class CommitHandlerTest : public SubscribeHandlerTest{
 protected:
-	void start_subscription(const std::string& client_id, std::uint32_t offset){
+	void start_subscription(const std::string& client_id, std::uint32_t offset,
+	                        Fifo& reply_reader, const std::string& reply_path){
 		auto command = make_request();
 		command.client_id = client_id;
+		command.reply_path = reply_path;
 		command.has_offset = 1;
 		command.offset = offset;
-		const auto response = handler.handle(command);
-		ASSERT_TRUE(response.has_value());
-		ASSERT_EQ(response->status, 0);
+		ASSERT_NO_FATAL_FAILURE(expect_subscribe_success(command, reply_reader));
 		ASSERT_TRUE(clients.find(client_id).has_value());
 		ASSERT_TRUE(is_active(client_id));
+	}
+
+	void start_subscription(const std::string& client_id, std::uint32_t offset){
+		start_subscription(client_id, offset, reader, fifo_path);
 	}
 
 	void expect_card(const std::string& client_id, const SubscriberCard& expected){
@@ -715,12 +845,14 @@ TEST_F(CommitHandlerTest, UpdatesOnlyOffsetOfActiveClientWithoutResponse){
 		.next_offset = 8
 	};
 
-	EXPECT_FALSE(handler.handle(command).has_value());
+	handler.handle(command);
 	auto expected = *saved;
 	expected.offset = 8;
 	expect_card("client0", expected);   // same channel: the same Sender is still in use
 	EXPECT_EQ(clients.get_size(), 1u);
 	EXPECT_TRUE(is_active("client0"));
+	senders.stop();
+	EXPECT_EQ(read_until_eof(), SHUTDOWN{}.serialize());
 }
 
 TEST_F(CommitHandlerTest, UnknownClientIsNotCreated){
@@ -730,7 +862,7 @@ TEST_F(CommitHandlerTest, UnknownClientIsNotCreated){
 		.next_offset = 8
 	};
 
-	EXPECT_FALSE(handler.handle(command).has_value());
+	handler.handle(command);
 	EXPECT_FALSE(clients.find(command.client_id).has_value());
 	expect_no_subscription();
 }
@@ -744,7 +876,7 @@ TEST_F(CommitHandlerTest, InactiveClientKeepsSavedMetadata){
 		.next_offset = 8
 	};
 
-	EXPECT_FALSE(handler.handle(command).has_value());
+	handler.handle(command);
 	expect_saved_metadata(saved);
 	EXPECT_FALSE(is_active("client0"));
 }
@@ -759,7 +891,7 @@ TEST_F(CommitHandlerTest, InvalidClientIdDoesNotChangeExistingSubscription){
 		.next_offset = 8
 	};
 
-	EXPECT_FALSE(handler.handle(command).has_value());
+	handler.handle(command);
 	EXPECT_FALSE(clients.find(command.client_id).has_value());
 	expect_saved_metadata(*saved);
 	EXPECT_TRUE(is_active("client0"));
@@ -767,7 +899,12 @@ TEST_F(CommitHandlerTest, InvalidClientIdDoesNotChangeExistingSubscription){
 
 TEST_F(CommitHandlerTest, UpdatesOnlyTheRequestedClient){
 	ASSERT_NO_FATAL_FAILURE(start_subscription("client0", 7));
-	ASSERT_NO_FATAL_FAILURE(start_subscription("client1", 20));
+	const auto second_path = (directory.path / "second_reply").string();
+	const auto created = second_reader.create_channel(second_path);
+	ASSERT_TRUE(created.has_value()) << created.error().message();
+	const auto opened = second_reader.open_channel(second_path, true);
+	ASSERT_TRUE(opened.has_value()) << opened.error().message();
+	ASSERT_NO_FATAL_FAILURE(start_subscription("client1", 20, second_reader, second_path));
 	const auto first = clients.find("client0");
 	const auto second = clients.find("client1");
 	ASSERT_TRUE(first.has_value());
@@ -778,7 +915,7 @@ TEST_F(CommitHandlerTest, UpdatesOnlyTheRequestedClient){
 		.next_offset = 8
 	};
 
-	EXPECT_FALSE(handler.handle(command).has_value());
+	handler.handle(command);
 	auto expected = *first;
 	expected.offset = 8;
 	expect_card("client0", expected);
@@ -798,11 +935,11 @@ TEST_F(CommitHandlerTest, RepeatedCommitKeepsTheSameNextOffset){
 		.next_offset = 8
 	};
 
-	EXPECT_FALSE(handler.handle(command).has_value());
+	handler.handle(command);
 	auto expected = *saved;
 	expected.offset = 8;
 	expect_card("client0", expected);
-	EXPECT_FALSE(handler.handle(command).has_value());
+	handler.handle(command);
 	expect_card("client0", expected);
 	EXPECT_EQ(clients.get_size(), 1u);
 	EXPECT_TRUE(is_active("client0"));

@@ -8,10 +8,16 @@ export struct Produce{
 };
 
 export struct Commit{};
-export struct Unsubscribe { std::string client_id; std::string prefix; };
+export struct Unsubscribe {
+    std::string client_id;
+    std::string prefix;
+    std::optional<std::promise<void>> done{};
+};
 export struct Subscribe{
     std::string client_id; 
     std::string prefix; 
+    std::function<bool(bool)> finish{};
+    std::promise<void> done{};
 };
 
 export using TopicCommand = std::variant<Produce,Subscribe,Unsubscribe>;
