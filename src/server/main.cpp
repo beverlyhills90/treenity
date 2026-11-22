@@ -15,6 +15,7 @@ import sigint_handler;
 import protocol;
 import logger;
 import sender_owner;
+import ipc_paths;
 
 std::uint32_t u32(const std::uint32_t pos, std::span<std::byte> buffer){
     std::uint32_t v = 0;
@@ -99,8 +100,9 @@ int main(){
     HashMap<SubscriberCard> client_map{};
     TopicRegistry registry{logger};
     FrameParser frame_parser{};
+    IpcPaths ipc_reg;
     SenderOwner senders{};
-    ServerRequestHandler command_handler{registry, client_map, senders, logger};
+    ServerRequestHandler command_handler{registry, client_map, senders, logger,ipc_reg};
 
     auto const create_res = main_fifo.create_channel(fifo_id);
     if (!create_res.has_value()){

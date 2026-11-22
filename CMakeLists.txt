@@ -66,6 +66,15 @@ target_sources(logger_core
 target_compile_options(logger_core PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(logger_core PUBLIC channel_core)
 
+# server: reply/delivery FIFOs opened for clients, removed on exit (TODO 3)
+add_library(ipc_paths_core)
+target_sources(ipc_paths_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/server/ipc_paths.ixx
+)
+target_compile_options(ipc_paths_core PRIVATE -Wall -Wextra -Wconversion)
+
 add_library(command_handler_core)
 target_sources(command_handler_core
     PUBLIC
@@ -74,7 +83,7 @@ target_sources(command_handler_core
 )
 target_compile_options(command_handler_core PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(command_handler_core
-    PUBLIC topic_registry_core hashmap_core subscriber_sender_core sender_owner_core
+    PUBLIC topic_registry_core hashmap_core subscriber_sender_core sender_owner_core ipc_paths_core
     PRIVATE nlohmann_json::nlohmann_json
 )
 
@@ -197,6 +206,10 @@ add_executable(test_sender_owner EXCLUDE_FROM_ALL tests/test_sender_owner.cpp)
 target_compile_options(test_sender_owner PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_sender_owner PRIVATE sender_owner_core GTest::gtest_main)
 
+add_executable(test_ipc_paths EXCLUDE_FROM_ALL tests/test_ipc_paths.cpp)
+target_compile_options(test_ipc_paths PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(test_ipc_paths PRIVATE ipc_paths_core GTest::gtest_main)
+
 
 enable_testing()
 include(GoogleTest)
@@ -214,3 +227,4 @@ gtest_discover_tests(test_logger TEST_PREFIX "Logger." PROPERTIES TIMEOUT 10)
 
 gtest_discover_tests(test_command_handler TEST_PREFIX "CommandHandler." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_sender_owner TEST_PREFIX "SenderOwner." PROPERTIES TIMEOUT 10)
+gtest_discover_tests(test_ipc_paths TEST_PREFIX "IpcPaths." PROPERTIES TIMEOUT 10)
