@@ -93,6 +93,7 @@ target_sources(fifo_core
     FILE_SET CXX_MODULES FILES
     src/fifo/fifo.ixx
     src/fifo/sigint_handler.ixx
+    src/fifo/lock_file.ixx
 )
 target_compile_options(fifo_core PRIVATE -Wall -Wextra -Wconversion)
 
@@ -224,6 +225,10 @@ add_executable(test_request_sender EXCLUDE_FROM_ALL tests/test_request_sender.cp
 target_compile_options(test_request_sender PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_request_sender PRIVATE request_sender_core GTest::gtest_main)
 
+add_executable(test_lock_file EXCLUDE_FROM_ALL tests/test_lock_file.cpp)
+target_compile_options(test_lock_file PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(test_lock_file PRIVATE fifo_core GTest::gtest_main)
+
 
 enable_testing()
 include(GoogleTest)
@@ -243,3 +248,4 @@ gtest_discover_tests(test_command_handler TEST_PREFIX "CommandHandler." PROPERTI
 gtest_discover_tests(test_sender_owner TEST_PREFIX "SenderOwner." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_ipc_paths TEST_PREFIX "IpcPaths." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_request_sender TEST_PREFIX "RequestSender." PROPERTIES TIMEOUT 20)
+gtest_discover_tests(test_lock_file TEST_PREFIX "LockFile." PROPERTIES TIMEOUT 10)

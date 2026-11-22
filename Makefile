@@ -60,7 +60,7 @@ re:
 	$(MAKE) all
 
 test: build/build.ninja
-	cmake --build build --target testserv testhashmap testfifo test_frame test_frame_dispatcher test_topic_registry test_subscriber_sender test_delivery test_logger test_command_handler test_sender_owner test_topic_unsubscribe test_ipc_paths test_request_sender
+	cmake --build build --target testserv testhashmap testfifo test_frame test_frame_dispatcher test_topic_registry test_subscriber_sender test_delivery test_logger test_command_handler test_sender_owner test_topic_unsubscribe test_ipc_paths test_request_sender test_lock_file
 	ctest --test-dir build --output-on-failure --no-tests=error
 
 test-hashmap: build/build.ninja
@@ -99,6 +99,10 @@ test-request-sender: build/build.ninja
 	cmake --build build --target test_request_sender
 	ctest --test-dir build --output-on-failure --no-tests=error -R '^RequestSender[.]'
 
+test-lock-file: build/build.ninja
+	cmake --build build --target test_lock_file
+	ctest --test-dir build --output-on-failure --no-tests=error -R '^LockFile[.]'
+
 test-topic-unsubscribe: build/build.ninja
 	cmake --build build --target test_topic_unsubscribe
 	ctest --test-dir build --output-on-failure --no-tests=error -R '^Unsubscribe[.]'
@@ -110,11 +114,11 @@ build-tsan/build.ninja: CMakeLists.txt Makefile
 	    $(COMPILER_FLAGS)
 
 tsan: build-tsan/build.ninja
-	cmake --build build-tsan --target testserv testhashmap testfifo test_frame test_frame_dispatcher test_topic_registry test_subscriber_sender test_delivery test_logger test_command_handler test_sender_owner test_topic_unsubscribe test_ipc_paths test_request_sender
+	cmake --build build-tsan --target testserv testhashmap testfifo test_frame test_frame_dispatcher test_topic_registry test_subscriber_sender test_delivery test_logger test_command_handler test_sender_owner test_topic_unsubscribe test_ipc_paths test_request_sender test_lock_file
 	ctest --test-dir build-tsan --output-on-failure --no-tests=error
 
 # old names, kept so `make mac` / `make re-mac` still work
 mac: all
 re-mac: re
 
-.PHONY: all server mac clean fclean re re-mac test test-hashmap test-fifo test-frame-parser test-frame-dispatcher test-topic-registry test-command-handler test-sender-owner test-topic-unsubscribe test-ipc-paths test-request-sender tsan
+.PHONY: all server mac clean fclean re re-mac test test-hashmap test-fifo test-frame-parser test-frame-dispatcher test-topic-registry test-command-handler test-sender-owner test-topic-unsubscribe test-ipc-paths test-request-sender test-lock-file tsan
