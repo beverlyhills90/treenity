@@ -196,7 +196,7 @@ private:
 			send_response(subscribe_command.reply_path, create_response(SUBSCRIBE::type, 2, "Client has an active subscribe."));
 			return;
 		}
-		auto sender = Sender::create(reply_path, logger, SenderKind::PendingSubscriber);
+		auto sender = Sender::create(reply_path, logger, SenderKind::Subscriber);
 		if(!sender.has_value()){
             logger.log(Level::Error, "Command handler", std::format("Sender for {:?} can not be created: {}", subscribe_command.reply_path, sender.error().message()));
 			return;

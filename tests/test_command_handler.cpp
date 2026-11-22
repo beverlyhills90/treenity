@@ -539,25 +539,33 @@ TEST_F(SubscribeHandlerTest, QueueFailureDoesNotCreateSubscription){
 	topic->stop();
 
 	handler.handle(make_request());
-	const RESPONSE expected{
+	// The error is the first frame, so the client exits with 3 before it reads
+	// the SHUTDOWN that the dropped subscriber Sender writes after it.
+	auto expected = RESPONSE{
 		.request_type = SUBSCRIBE::type,
 		.status = 3,
 		.text = "Failed to enqueue message."
-	};
-	EXPECT_EQ(read_until_eof(), expected.serialize());
+	}.serialize();
+	const auto shutdown = SHUTDOWN{}.serialize();
+	expected.insert(expected.end(), shutdown.begin(), shutdown.end());
+	EXPECT_EQ(read_until_eof(), expected);
 	expect_no_subscription();
 }
 
-TEST_F(SubscribeHandlerTest, SenderOwnerFailureSendsOnlyErrorResponse){
+// SenderOwner rejects new Senders only after it has been stopped, i.e. during the
+// server shutdown, when main already drops SUBSCRIBE. Two Senders write to the
+// FIFO here, so only the presence of the error is checked, not the frame order.
+TEST_F(SubscribeHandlerTest, SenderOwnerFailureDoesNotCreateSubscription){
 	senders.stop();
 	const auto request = make_request();
 	handler.handle(request);
-	const RESPONSE expected{
+	const auto error = RESPONSE{
 		.request_type = SUBSCRIBE::type,
 		.status = 3,
 		.text = std::format("Fail to add sender for {}({:?})", request.client_id, request.reply_path)
-	};
-	EXPECT_EQ(read_until_eof(), expected.serialize());
+	}.serialize();
+	const auto received = read_until_eof();
+	EXPECT_FALSE(std::ranges::search(received, error).empty());
 	expect_no_subscription();
 }
 
@@ -572,12 +580,14 @@ TEST_F(SubscribeHandlerTest, QueueFailurePreservesSavedMetadata){
 	command.offset = 42;
 
 	handler.handle(command);
-	const RESPONSE expected{
+	auto expected = RESPONSE{
 		.request_type = SUBSCRIBE::type,
 		.status = 3,
 		.text = "Failed to enqueue message."
-	};
-	EXPECT_EQ(read_until_eof(), expected.serialize());
+	}.serialize();
+	const auto shutdown = SHUTDOWN{}.serialize();
+	expected.insert(expected.end(), shutdown.begin(), shutdown.end());
+	EXPECT_EQ(read_until_eof(), expected);
 	expect_saved_metadata(saved);
 	EXPECT_FALSE(is_active("client0"));
 }

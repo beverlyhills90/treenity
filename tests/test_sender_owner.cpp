@@ -106,7 +106,7 @@ static std::vector<std::byte> read_all(Fifo& reader) {
 
 TEST_F(SenderOwnerTest, AddDelivers) {
         Client a;
-        ASSERT_NO_FATAL_FAILURE(Connect(a, "a", SenderKind::PendingSubscriber));
+        ASSERT_NO_FATAL_FAILURE(Connect(a, "a"));
 
         SenderOwner owner;
         ASSERT_TRUE(owner.add("a", std::move(a.sender)));

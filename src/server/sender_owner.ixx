@@ -31,7 +31,6 @@ export class SenderOwner{
                     switch (rcv->index()) {
                         case 0:{
                             auto add = std::move(std::get<0>(*rcv));
-                            add.sender->activate_subscription();
                             if (auto s = smap.find(add.id);s == smap.end())
                                 smap.insert(smap.end(), std::pair<std::string, std::unique_ptr<Sender>>(std::move(add.id),std::move(add.sender)));
                             else
