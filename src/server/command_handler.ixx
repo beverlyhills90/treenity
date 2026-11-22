@@ -22,6 +22,7 @@ using ServerCommand = std::variant<CREATE,LIST,PRODUCE_OPEN,
 
 export class ServerRequestHandler{
 private:
+    bool stopping = false;
 	TopicRegistry &registry;
 	HashMap<SubscriberCard>& client_map;
 	SenderOwner& senders;
@@ -256,12 +257,20 @@ private:
 			logger.log(Level::Warn, "Command handler", std::format("Client {:?} does not exist, offset not updated", commit_command.client_id));
 			return;
 		}
-		if(!(client_search->channel && !client_search->channel->is_close())){
+		if(!client_search.value().channel){
 			logger.log(Level::Warn, "Command handler", std::format("Client {:?} is not active, offset not updated", commit_command.client_id));
 			return;
 		}
-		client_search->offset = commit_command.next_offset;
-		client_map.update(commit_command.client_id, client_search.value());
+		if (client_search->channel && !client_search->channel->is_close()){
+    		client_search->offset = commit_command.next_offset;
+    		client_map.update(commit_command.client_id, client_search.value());
+		}
+		if (client_search->channel && client_search->channel->is_close()){
+		    if (stopping){
+    		    client_search->offset = commit_command.next_offset;
+        		client_map.update(commit_command.client_id, client_search.value());
+			}
+		}
 	}
 
 	void handle_disconnect(const ServerCommand &command){
@@ -368,5 +377,9 @@ public:
 			handle_commit(command);
 		else if (std::holds_alternative<DISCONNECT>(command))
 			handle_disconnect(command);
+	}
+
+	auto begin_shutdown() {
+	    stopping = true;
 	}
 };

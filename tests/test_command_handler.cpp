@@ -944,3 +944,96 @@ TEST_F(CommitHandlerTest, RepeatedCommitKeepsTheSameNextOffset){
 	EXPECT_EQ(clients.get_size(), 1u);
 	EXPECT_TRUE(is_active("client0"));
 }
+
+TEST_F(CommitHandlerTest, ClosedChannelWithoutShutdownIsStillRejected){
+	ASSERT_NO_FATAL_FAILURE(start_subscription("client0", 7));
+	senders.stop();
+	const auto saved = clients.find("client0");
+	ASSERT_TRUE(saved.has_value());
+	ASSERT_FALSE(is_active("client0"));
+
+	handler.handle(COMMIT{.reply_path = "", .client_id = "client0", .next_offset = 8});
+	expect_card("client0", *saved);
+}
+
+TEST_F(CommitHandlerTest, ShutdownAcceptsCommitAfterSendersStop){
+	ASSERT_NO_FATAL_FAILURE(start_subscription("client0", 7));
+	handler.begin_shutdown();
+	senders.stop();
+	EXPECT_EQ(read_until_eof(), SHUTDOWN{}.serialize());
+	const auto saved = clients.find("client0");
+	ASSERT_TRUE(saved.has_value());
+	ASSERT_FALSE(is_active("client0"));
+
+	handler.handle(COMMIT{.reply_path = "", .client_id = "client0", .next_offset = 8});
+	auto expected = *saved;
+	expected.offset = 8;
+	expect_card("client0", expected);  
+	EXPECT_EQ(clients.get_size(), 1u);
+}
+
+TEST_F(CommitHandlerTest, ShutdownAcceptsCommitOfStillActiveClient){
+	ASSERT_NO_FATAL_FAILURE(start_subscription("client0", 7));
+	handler.begin_shutdown();
+	const auto saved = clients.find("client0");
+	ASSERT_TRUE(saved.has_value());
+
+	handler.handle(COMMIT{.reply_path = "", .client_id = "client0", .next_offset = 9});
+	auto expected = *saved;
+	expected.offset = 9;
+	expect_card("client0", expected);
+	EXPECT_TRUE(is_active("client0"));
+}
+
+TEST_F(CommitHandlerTest, ShutdownStillRejectsDisconnectedClient){
+	const auto saved = saved_card();   // channel == nullptr: disconnected earlier
+	ASSERT_TRUE(clients.insert("client0", saved));
+	handler.begin_shutdown();
+
+	handler.handle(COMMIT{.reply_path = "", .client_id = "client0", .next_offset = 8});
+	expect_saved_metadata(saved);
+}
+
+TEST_F(CommitHandlerTest, ShutdownDoesNotCreateUnknownClient){
+	handler.begin_shutdown();
+
+	handler.handle(COMMIT{.reply_path = "", .client_id = "unknown", .next_offset = 8});
+	expect_no_subscription();
+}
+
+TEST_F(CommitHandlerTest, ShutdownRejectsInvalidClientId){
+	ASSERT_NO_FATAL_FAILURE(start_subscription("client0", 7));
+	handler.begin_shutdown();
+	senders.stop();
+	const auto saved = clients.find("client0");
+	ASSERT_TRUE(saved.has_value());
+
+	handler.handle(COMMIT{.reply_path = "", .client_id = "bad id", .next_offset = 8});
+	EXPECT_FALSE(clients.find("bad id").has_value());
+	expect_card("client0", *saved);
+}
+
+TEST_F(CommitHandlerTest, ShutdownCommitsOfTwoClientsAreIndependent){
+	ASSERT_NO_FATAL_FAILURE(start_subscription("client0", 7));
+	const auto second_path = (directory.path / "second_reply").string();
+	const auto created = second_reader.create_channel(second_path);
+	ASSERT_TRUE(created.has_value()) << created.error().message();
+	const auto opened = second_reader.open_channel(second_path, true);
+	ASSERT_TRUE(opened.has_value()) << opened.error().message();
+	ASSERT_NO_FATAL_FAILURE(start_subscription("client1", 20, second_reader, second_path));
+	handler.begin_shutdown();
+	senders.stop();
+	const auto first = clients.find("client0");
+	const auto second = clients.find("client1");
+	ASSERT_TRUE(first.has_value());
+	ASSERT_TRUE(second.has_value());
+
+	handler.handle(COMMIT{.reply_path = "", .client_id = "client1", .next_offset = 25});
+	handler.handle(COMMIT{.reply_path = "", .client_id = "client0", .next_offset = 8});
+	auto expected_first = *first;
+	expected_first.offset = 8;
+	auto expected_second = *second;
+	expected_second.offset = 25;
+	expect_card("client0", expected_first);
+	expect_card("client1", expected_second);
+}

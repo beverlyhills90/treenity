@@ -147,6 +147,7 @@ int main(){
         }
         if (sigint_stop_requested() && !stopping){
             stopping = true;
+            command_handler.begin_shutdown();
             deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             logger.log(Level::Info, "Main thread", "Keyboard Interrupt... Clean up started");
             registry.stop_all();
