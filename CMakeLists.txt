@@ -125,6 +125,16 @@ target_sources(sender_owner_core
 target_compile_options(sender_owner_core PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(sender_owner_core PUBLIC subscriber_sender_core)
 
+# client: sends one request frame to the main FIFO under flock on <main_fifo>.lock (TODO 1)
+add_library(request_sender_core EXCLUDE_FROM_ALL)
+target_sources(request_sender_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/client/request_sender.ixx
+)
+target_compile_options(request_sender_core PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(request_sender_core PUBLIC fifo_core)
+
 add_executable(server src/server/main.cpp)
 add_executable(client src/client/main.cpp)
 target_sources(client
@@ -133,7 +143,7 @@ target_sources(client
     src/client/client_command_handler.ixx
 )
 target_link_libraries(server PRIVATE command_handler_core frame_core fifo_core logger_core)
-target_link_libraries(client PRIVATE common_core frame_core fifo_core validation_core)
+target_link_libraries(client PRIVATE common_core frame_core fifo_core validation_core request_sender_core)
 target_compile_options(server PRIVATE  -Wall -Wextra )#-Wconversion
 target_compile_options(client PRIVATE  -Wall -Wextra )
 
@@ -210,6 +220,10 @@ add_executable(test_ipc_paths EXCLUDE_FROM_ALL tests/test_ipc_paths.cpp)
 target_compile_options(test_ipc_paths PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_ipc_paths PRIVATE ipc_paths_core GTest::gtest_main)
 
+add_executable(test_request_sender EXCLUDE_FROM_ALL tests/test_request_sender.cpp)
+target_compile_options(test_request_sender PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(test_request_sender PRIVATE request_sender_core GTest::gtest_main)
+
 
 enable_testing()
 include(GoogleTest)
@@ -228,3 +242,4 @@ gtest_discover_tests(test_logger TEST_PREFIX "Logger." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_command_handler TEST_PREFIX "CommandHandler." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_sender_owner TEST_PREFIX "SenderOwner." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_ipc_paths TEST_PREFIX "IpcPaths." PROPERTIES TIMEOUT 10)
+gtest_discover_tests(test_request_sender TEST_PREFIX "RequestSender." PROPERTIES TIMEOUT 20)
