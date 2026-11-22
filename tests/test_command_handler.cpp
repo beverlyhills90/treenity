@@ -12,6 +12,7 @@ import subscriber_sender;
 import fifo;
 import logger;
 import sender_owner;
+import ipc_paths;
 
 using namespace std::string_literals;
 
@@ -78,7 +79,8 @@ TEST(COMMAND_HANDLER, CreateTest){
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
-	ServerRequestHandler handler{registry, client_map, senders, logger};
+	IpcPaths ipc_paths;
+	ServerRequestHandler handler{registry, client_map, senders, logger, ipc_paths};
 	const RESPONSE pos_responce {
 		.request_type = CREATE::type,
 		.status = 0,
@@ -111,7 +113,8 @@ TEST(COMMAND_HANDLER, ExtraCreateTests){
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
-	ServerRequestHandler handler{registry, client_map, senders, logger};
+	IpcPaths ipc_paths;
+	ServerRequestHandler handler{registry, client_map, senders, logger, ipc_paths};
 	CREATE empty_path{
 		.reply_path = "",
 		.topic = "test"
@@ -128,7 +131,8 @@ TEST(COMMAND_HANDLER, ListTest){
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
-	ServerRequestHandler handler{registry, client_map, senders, logger};
+	IpcPaths ipc_paths;
+	ServerRequestHandler handler{registry, client_map, senders, logger, ipc_paths};
 	LIST command{
 		.reply_path = ""
 	};
@@ -146,7 +150,8 @@ TEST(COMMAND_HANDLER, InfoTest){
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
-	ServerRequestHandler handler{registry, client_map, senders, logger};
+	IpcPaths ipc_paths;
+	ServerRequestHandler handler{registry, client_map, senders, logger, ipc_paths};
 	INFO command{
 		.reply_path = "",
 		.client_id = "test_id"
@@ -178,7 +183,8 @@ TEST(COMMAND_HANDLER, ProduceOpenTest){
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
-	ServerRequestHandler handler{registry, client_map, senders, logger};
+	IpcPaths ipc_paths;
+	ServerRequestHandler handler{registry, client_map, senders, logger, ipc_paths};
 	PRODUCE_OPEN command{
 		.reply_path = "",
 		.topic = "events"
@@ -205,7 +211,8 @@ TEST(COMMAND_HANDLER, ProduceTest){
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
-	ServerRequestHandler handler{registry, client_map, senders, logger};
+	IpcPaths ipc_paths;
+	ServerRequestHandler handler{registry, client_map, senders, logger, ipc_paths};
 	PRODUCE produce_commmand {
 		.reply_path = "",
 		.topic = "events",
@@ -246,7 +253,8 @@ TEST(COMMAND_HANDLER, ListRejectsInvalidReplyPath){
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
-	ServerRequestHandler handler{registry, client_map, senders, logger};
+	IpcPaths ipc_paths;
+	ServerRequestHandler handler{registry, client_map, senders, logger, ipc_paths};
 	const LIST command{
 		.reply_path = ""
 	};
@@ -262,7 +270,8 @@ TEST(COMMAND_HANDLER, InfoRejectsInvalidReplyPath){
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
-	ServerRequestHandler handler{registry, client_map, senders, logger};
+	IpcPaths ipc_paths;
+	ServerRequestHandler handler{registry, client_map, senders, logger, ipc_paths};
 	const INFO command{
 		.reply_path = "",
 		.client_id = "test_id"
@@ -279,7 +288,8 @@ TEST(COMMAND_HANDLER, ProduceOpenRejectsInvalidReplyPath){
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
-	ServerRequestHandler handler{registry, client_map, senders, logger};
+	IpcPaths ipc_paths;
+	ServerRequestHandler handler{registry, client_map, senders, logger, ipc_paths};
 	const PRODUCE_OPEN command{
 		.reply_path = "",
 		.topic = "events"
@@ -296,7 +306,8 @@ TEST(COMMAND_HANDLER, ProduceRejectsInvalidReplyPath){
 	TopicRegistry registry{logger};
 	HashMap<SubscriberCard> client_map;
 	SenderOwner senders;
-	ServerRequestHandler handler{registry, client_map, senders, logger};
+	IpcPaths ipc_paths;
+	ServerRequestHandler handler{registry, client_map, senders, logger, ipc_paths};
 	const PRODUCE command{
 		.reply_path = "",
 		.topic = "events",
@@ -323,7 +334,8 @@ protected:
 	HashMap<SubscriberCard> clients;
 	SenderOwner senders;
 	TopicRegistry registry{logger};
-	ServerRequestHandler handler{registry, clients, senders, logger};
+	IpcPaths ipc_paths;
+	ServerRequestHandler handler{registry, clients, senders, logger, ipc_paths};
 	std::string fifo_path;
 
 	void SetUp() override{
@@ -1036,4 +1048,67 @@ TEST_F(CommitHandlerTest, ShutdownCommitsOfTwoClientsAreIndependent){
 	expected_second.offset = 25;
 	expect_card("client0", expected_first);
 	expect_card("client1", expected_second);
+}
+
+
+TEST_F(SubscribeHandlerTest, RemembersReplyFifoOfAnsweredRequest){
+	handler.handle(LIST{.reply_path = fifo_path});
+	EXPECT_TRUE(ipc_paths.contains(fifo_path));
+	EXPECT_EQ(ipc_paths.size(), 1u);
+}
+
+TEST_F(SubscribeHandlerTest, RemembersSubscriberFifo){
+	const auto request = make_request();
+	ASSERT_NO_FATAL_FAILURE(expect_subscribe_success(request, reader));
+	EXPECT_TRUE(ipc_paths.contains(request.reply_path));
+	EXPECT_EQ(ipc_paths.size(), 1u);
+}
+
+TEST_F(SubscribeHandlerTest, RemembersFifoOfRejectedSubscribe){
+	auto request = make_request();
+	request.topic = "missing";
+	handler.handle(request);   // status 2 goes to the client's FIFO
+	EXPECT_TRUE(ipc_paths.contains(request.reply_path));
+}
+
+TEST_F(SubscribeHandlerTest, DoesNotRememberInvalidReplyPath){
+	handler.handle(LIST{.reply_path = ""});
+	auto request = make_request();
+	request.reply_path = "";
+	handler.handle(request);
+	EXPECT_EQ(ipc_paths.size(), 0u);
+}
+
+TEST_F(SubscribeHandlerTest, DoesNotRememberFifoItCouldNotOpen){
+	const auto missing = (directory.path / "missing_fifo").string();
+	handler.handle(LIST{.reply_path = missing});
+	auto request = make_request();
+	request.reply_path = missing;
+	handler.handle(request);
+	EXPECT_EQ(ipc_paths.size(), 0u);
+}
+
+TEST_F(SubscribeHandlerTest, RepeatedRequestsRememberThePathOnce){
+	handler.handle(LIST{.reply_path = fifo_path});
+	handler.handle(LIST{.reply_path = fifo_path});
+	handler.handle(INFO{.reply_path = fifo_path, .client_id = "client0"});
+	EXPECT_EQ(ipc_paths.size(), 1u);
+}
+
+TEST_F(SubscribeHandlerTest, CleanupRemovesFifoLeftByCrashedSubscriber){
+	const auto request = make_request();
+	ASSERT_NO_FATAL_FAILURE(expect_subscribe_success(request, reader));
+	// The client is gone without unlinking its FIFO; the server exits.
+	senders.stop();
+	EXPECT_EQ(ipc_paths.remove_all(), 1u);
+	EXPECT_FALSE(std::filesystem::exists(request.reply_path));
+}
+
+TEST_F(SubscribeHandlerTest, CleanupKeepsRegularFileGivenAsReplyPath){
+	const auto file = (directory.path / "not_a_fifo").string();
+	std::ofstream{file} << "keep me";
+	handler.handle(LIST{.reply_path = file});
+	senders.stop();   // whatever was written, the file must survive the cleanup
+	ipc_paths.remove_all();
+	EXPECT_TRUE(std::filesystem::is_regular_file(file));
 }

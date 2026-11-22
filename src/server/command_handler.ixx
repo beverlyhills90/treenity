@@ -12,6 +12,8 @@ import subscriber_sender;
 import logger;
 import sender_owner;
 import channel;
+import ipc_paths;
+
 
 
 
@@ -25,6 +27,7 @@ private:
     bool stopping = false;
 	TopicRegistry &registry;
 	HashMap<SubscriberCard>& client_map;
+	IpcPaths& ipc_paths;
 	SenderOwner& senders;
 	Logger& logger;
 
@@ -45,7 +48,7 @@ private:
 				reply_path, sender.error().message()));
 			return;
 		}
-
+		ipc_paths.add(reply_path);
 		const auto queue = sender.value()->channel();
 		if (!queue->send(response.serialize())) {
 			logger.log(Level::Warn, "Command handler", std::format("Failed to queue response for {:?}", reply_path));
@@ -198,6 +201,9 @@ private:
             logger.log(Level::Error, "Command handler", std::format("Sender for {:?} can not be created: {}", subscribe_command.reply_path, sender.error().message()));
 			return;
 		}
+
+		ipc_paths.add(reply_path);
+		
 		const auto chan = sender.value()->channel();
 
 		// A closed Sender may still have an entry in the old topic's trie.
@@ -353,9 +359,10 @@ private:
 	}
 
 public:
-	ServerRequestHandler(TopicRegistry &topic_registry, HashMap<SubscriberCard> &client_map, SenderOwner& senders,Logger& logger):
+	ServerRequestHandler(TopicRegistry &topic_registry, HashMap<SubscriberCard> &client_map, SenderOwner& senders,Logger& logger,IpcPaths& ipc_paths):
 	registry(topic_registry),
 	client_map(client_map),
+	ipc_paths(ipc_paths),
 	senders(senders),
 	logger(logger)
 	{}
