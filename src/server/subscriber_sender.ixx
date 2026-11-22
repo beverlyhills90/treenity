@@ -6,7 +6,7 @@ import channel;
 import protocol;
 import logger;
 
-export enum class SenderKind { Subscriber, Response, PendingSubscriber };
+export enum class SenderKind { Subscriber, Response};
 
 export class Sender{
     private:
@@ -14,7 +14,7 @@ export class Sender{
         std::string ipc_path;
         std::shared_ptr<chan::Channel<std::vector<std::byte>>> ch;
         Logger& logger;
-        std::atomic<SenderKind> kind;
+        SenderKind kind;
         std::jthread worker_thread;
         auto run(){
             for(;;){
@@ -27,7 +27,7 @@ export class Sender{
                         break;
                     }
                 }
-                else if (kind.load() != SenderKind::Subscriber) {
+                else if (kind!= SenderKind::Subscriber) {
                     break;
                 }
                 else {
@@ -45,14 +45,9 @@ export class Sender{
         Sender(const Sender&) = delete;
         Sender& operator=(const Sender&) = delete;
 
-        void activate_subscription() noexcept {
-            if (kind.load() == SenderKind::PendingSubscriber)
-                kind.store(SenderKind::Subscriber);
-        }
-
         static std::expected<std::unique_ptr<Sender>, std::error_code> create(const std::string& ipc_path,Logger& log, SenderKind kind = SenderKind::Subscriber){
             std::unique_ptr<Sender> self{new Sender(ipc_path,log)};
-            self->kind.store(kind);
+            self->kind = kind;
             self->ch = std::make_shared<chan::Channel<std::vector<std::byte>>>();
             if (auto opened = self->writer.open_channel(ipc_path,true);!opened)
                 return std::unexpected(opened.error());
