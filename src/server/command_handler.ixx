@@ -111,7 +111,7 @@ private:
 					{"prefix", client_info->prefix},
 					{"ipc", client_info->ipc_path}
 				};
-				std::string text = data.dump();
+				std::string text = data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 				response = create_response(INFO::type, 0, text);
 			}
 		}

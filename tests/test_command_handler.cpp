@@ -755,13 +755,11 @@ TEST_F(SubscribeHandlerTest, DisconnectOfInactiveClientKeepsMetadata){
 	expect_saved_metadata(saved);
 }
 
-// TODO: Re-enable when INFO can serialize prefixes containing non-UTF-8 bytes.
-/*
-TEST_F(SubscribeHandlerTest, InfoHandlesNonUtf8PrefixWithoutThrowing){
+TEST_F(SubscribeHandlerTest, InfoReplacesInvalidUtf8InPrefix){
 	const SubscriberCard card{
 		.topic = "events",
 		.offset = 7,
-		.prefix = std::string(1, static_cast<char>(0xff)),
+		.prefix = "user.\xff.created",
 		.ipc_path = fifo_path,
 		.channel = nullptr
 	};
@@ -771,12 +769,19 @@ TEST_F(SubscribeHandlerTest, InfoHandlesNonUtf8PrefixWithoutThrowing){
 		.client_id = "client0"
 	};
 
-	EXPECT_NO_THROW({
-		const auto result = handler.handle(request);
-		EXPECT_TRUE(result.has_value());
+	expect_fifo_response(handler, request, RESPONSE{
+		.request_type = INFO::type,
+		.status = 0,
+		.text = nlohmann::json{
+			{"client", request.client_id},
+			{"topic", card.topic},
+			{"offset", card.offset},
+			{"prefix", "user.\uFFFD.created"},
+			{"ipc", card.ipc_path}
+		}.dump()
 	});
+	expect_saved_metadata(card);
 }
-*/
 
 namespace {
 
