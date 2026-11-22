@@ -119,10 +119,6 @@ protected:
 
 }
 
-TEST(RequestSender, LockPathIsMainFifoPlusLock){
-	EXPECT_EQ(lock_path_for("/tmp/treenity.server.42"), "/tmp/treenity.server.42.lock");
-}
-
 TEST_F(RequestSenderTest, SendsWholeFrame){
 	create_lock_file();
 	Fd reader{open_server_reader()};

@@ -16,6 +16,8 @@ import protocol;
 import logger;
 import sender_owner;
 import ipc_paths;
+import lock_file;
+
 
 std::uint32_t u32(const std::uint32_t pos, std::span<std::byte> buffer){
     std::uint32_t v = 0;
@@ -96,6 +98,7 @@ int main(){
 
     Logger logger{std::cerr};
     Fifo main_fifo{{.read=true, .owner=true}};
+    LockFile lock_file{};
     Fifo secondary_fifo({.write=true});
     HashMap<SubscriberCard> client_map{};
     TopicRegistry registry{logger};
@@ -107,6 +110,10 @@ int main(){
     auto const create_res = main_fifo.create_channel(fifo_id);
     if (!create_res.has_value()){
         logger.log(Level::Error, "Main thread", std::format("Can not create main FIFO {:?}: {}", fifo_id, create_res.error().message()));
+        return 3;
+    }
+    if (const auto lock_res = lock_file.create(fifo_id); !lock_res){
+        logger.log(Level::Error, "Main thread", std::format("Can not create lock file {:?}: {}", lock_path_for(fifo_id), lock_res.error().message()));
         return 3;
     }
     const auto open_res = main_fifo.open_channel(fifo_id, true);
