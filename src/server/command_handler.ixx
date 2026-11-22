@@ -214,7 +214,7 @@ private:
 					chan->send(create_response(SUBSCRIBE::type, 3, "Failed to register subscription.").serialize());
 					return false;
 				}
-				if (!update_client_metadate(subscribe_command, chan)) {
+				if (!update_client_metadata(subscribe_command, previous, chan)) {
 					logger.log(Level::Error, "Command handler", std::format("Can not create or update metadata for {}", id));
 					chan->send(create_response(SUBSCRIBE::type, 3, std::format("Can not create or update metadata for {}({})", id, reply_path)).serialize());
 					return false;
@@ -319,44 +319,31 @@ private:
 			logger.log(Level::Error, "Command handler", std::format("Card of {:?} can not be rolled back", client_id));
 	}
 
-	bool update_client_metadate(const SUBSCRIBE& subscribe_command,std::shared_ptr<chan::Channel<std::vector<std::byte>>> chan){
-		auto const client_res = client_map.find(subscribe_command.client_id);
-		if (!client_res.has_value()){
-			SubscriberCard new_card{
-					.topic = subscribe_command.topic,
-					.offset = subscribe_command.offset,
-					.prefix = subscribe_command.prefix,
-					.ipc_path = subscribe_command.reply_path,
-					.channel = chan,
-				};
-			auto const res = client_map.insert(subscribe_command.client_id, new_card);
-			return res;
+	bool update_client_metadata(const SUBSCRIBE& subscribe_command,
+	                            const std::optional<SubscriberCard>& previous,
+	                            const std::shared_ptr<chan::Channel<std::vector<std::byte>>>& channel){
+		if (subscribe_command.has_offset > 1) {
+			return false;
 		}
-		else{
-			if(subscribe_command.has_offset == 1){
-				SubscriberCard new_card{
-					.topic = subscribe_command.topic,
-					.offset = subscribe_command.offset,
-					.prefix = subscribe_command.prefix,
-					.ipc_path = subscribe_command.reply_path,
-					.channel = chan,
-				};
-				auto const res = client_map.update(subscribe_command.client_id, new_card);
-				return res;
-			}
-			if(subscribe_command.has_offset == 0){
-				SubscriberCard new_card{
-					.topic = subscribe_command.topic,
-					.offset = client_res.value().offset,
-					.prefix = subscribe_command.prefix,
-					.ipc_path = subscribe_command.reply_path,
-					.channel = chan,
-				};
-				auto const res = client_map.update(subscribe_command.client_id, new_card);
-				return res;
-			}
+
+		std::uint32_t offset = 0;
+		if (subscribe_command.has_offset == 1) {
+			offset = subscribe_command.offset;
+		} else if (previous && previous->topic == subscribe_command.topic) {
+			offset = previous->offset;
 		}
-		return false;
+
+		const SubscriberCard card{
+			.topic = subscribe_command.topic,
+			.offset = offset,
+			.prefix = subscribe_command.prefix,
+			.ipc_path = subscribe_command.reply_path,
+			.channel = channel
+		};
+		if (previous) {
+			return client_map.update(subscribe_command.client_id, card);
+		}
+		return client_map.insert(subscribe_command.client_id, card);
 	}
 
 public:

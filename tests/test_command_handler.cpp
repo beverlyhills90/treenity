@@ -570,6 +570,16 @@ TEST_F(SubscribeHandlerTest, ResumesSavedOffsetAndRefreshesConnection){
 	expect_subscription(command, 7);
 }
 
+TEST_F(SubscribeHandlerTest, StartsFromZeroWhenChangingTopicsWithoutOffset){
+	ASSERT_TRUE(clients.insert("client0", saved_card()));
+	ASSERT_EQ(registry.register_topic("orders", clients), 0);
+	auto command = make_request();
+	command.topic = "orders";
+
+	expect_subscribe_success(command, reader);
+	expect_subscription(command, 0);
+}
+
 TEST_F(SubscribeHandlerTest, ExplicitOffsetOverridesSavedOffset){
 	ASSERT_TRUE(clients.insert("client0", saved_card()));
 	auto command = make_request();
