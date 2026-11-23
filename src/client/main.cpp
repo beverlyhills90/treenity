@@ -4,8 +4,7 @@ import std;
 import fifo;
 import sigint_handler;
 import validation;
-import client_handler;
-
+import client_args;
 
 
 int main(int argc,char *argv[]){
@@ -18,8 +17,13 @@ int main(int argc,char *argv[]){
         std::println(std::cerr, "sigaction: {}", signals.error().message());
         return 3;
     }
-    const auto res = client_command_handler(argc, argv, reply_path);
-    if(!res.has_value())
+    std::vector<std::string_view> args(argv + 1, argv + argc);
+    const auto res = parse_args(args);
+    if(!res){
+        std::println(std::cerr, "{}",res.error());
         return 1;
+    }
+    
+    
 
 }
