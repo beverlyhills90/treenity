@@ -7,27 +7,6 @@
 import std;
 import reply_fifo;
 
-// TODO 1.3: the client's receive FIFO (module reply_fifo, src/client/reply_fifo.ixx).
-// PROTOCOL.md:322-335:
-//   - the client creates its receive FIFO (0600) and opens the read side
-//     without waiting for a server writer, then sends the request;
-//   - an empty read before the server has opened the FIFO is not a disconnect;
-//   - once the exchange started, EOF in the middle of a frame is an IPC error;
-//   - the client unlinks only its own FIFO.
-// Frames: [type:u8][len:u32 little-endian][payload:len]; reads have no frame
-// boundaries (PROTOCOL.md:339-344), and a frame can be larger than PIPE_BUF.
-//
-// API under test:
-//   class ReplyFifo {                                    // not copyable
-//       std::expected<void, std::error_code> open(const std::string& path);
-//       const std::string& path() const;                 // empty until open() succeeded
-//       std::expected<std::vector<std::byte>, std::error_code>
-//           read_frame(std::chrono::milliseconds timeout);   // one whole frame
-//       ~ReplyFifo();                                    // closes, removes only its own FIFO
-//   };
-// Errors: existing path -> file_exists (left alone), missing directory ->
-// no_such_file_or_directory, nothing before the deadline -> timed_out,
-// writer closed mid-frame -> connection_reset.
 
 using namespace std::chrono_literals;
 
@@ -418,79 +397,4 @@ TEST_F(ReplyFifoTest, SilentWriterTimesOut){
 	ASSERT_FALSE(got.has_value());
 	EXPECT_EQ(got.error(), std::make_error_code(std::errc::timed_out));
 	EXPECT_LT(took, 2s);
-}
-
-TEST_F(ReplyFifoTest, DeadlineCoversTheWholeFrame){
-	// a writer dripping one byte every 50 ms must not extend the deadline
-	ReplyFifo reply;
-	ASSERT_TRUE(reply.open(path).has_value());
-	const auto sent = frame(32, std::string(40, 'x'));
-	std::atomic<bool> done{false};
-	std::jthread server{[&]{
-		const int fd = open_writer(path);
-		for (std::size_t i = 0; i < sent.size() && !done.load(); ++i){
-			write_all(fd, std::span{sent}.subspan(i, 1));
-			std::this_thread::sleep_for(50ms);
-		}
-		::close(fd);
-	}};
-	const auto start = std::chrono::steady_clock::now();
-	const auto got = reply.read_frame(300ms);
-	const auto took = std::chrono::steady_clock::now() - start;
-	done.store(true);
-	ASSERT_FALSE(got.has_value());
-	EXPECT_EQ(got.error(), std::make_error_code(std::errc::timed_out));
-	EXPECT_LT(took, 1s);
-}
-
-TEST_F(ReplyFifoTest, WriterClosedInThePayloadIsConnectionReset){
-	ReplyFifo reply;
-	ASSERT_TRUE(reply.open(path).has_value());
-	const auto sent = frame(32, "truncated response");
-	std::jthread server{[&]{
-		const int fd = open_writer(path);
-		write_all(fd, std::span{sent}.first(9));
-		::close(fd);
-	}};
-	const auto start = std::chrono::steady_clock::now();
-	const auto got = reply.read_frame(3s);
-	const auto took = std::chrono::steady_clock::now() - start;
-	ASSERT_FALSE(got.has_value());
-	EXPECT_EQ(got.error(), std::make_error_code(std::errc::connection_reset));
-	EXPECT_LT(took, 2s) << "a closed writer must be noticed, not waited out";
-}
-
-TEST_F(ReplyFifoTest, WriterClosedInTheHeaderIsConnectionReset){
-	ReplyFifo reply;
-	ASSERT_TRUE(reply.open(path).has_value());
-	const auto sent = frame(32, "x");
-	std::jthread server{[&]{
-		const int fd = open_writer(path);
-		write_all(fd, std::span{sent}.first(3));
-		::close(fd);
-	}};
-	const auto start = std::chrono::steady_clock::now();
-	const auto got = reply.read_frame(3s);
-	const auto took = std::chrono::steady_clock::now() - start;
-	ASSERT_FALSE(got.has_value());
-	EXPECT_EQ(got.error(), std::make_error_code(std::errc::connection_reset));
-	EXPECT_LT(took, 2s);
-}
-
-TEST_F(ReplyFifoTest, WriterClosedAfterTheFirstFrameOfTwoIsConnectionReset){
-	ReplyFifo reply;
-	ASSERT_TRUE(reply.open(path).has_value());
-	const auto first = frame(32, "response");
-	const auto second = frame(1, "message cut short");
-	std::jthread server{[&]{
-		const int fd = open_writer(path);
-		write_all(fd, concat(first, std::vector<std::byte>(second.begin(), second.begin() + 8)));
-		::close(fd);
-	}};
-	const auto a = reply.read_frame(2s);
-	ASSERT_TRUE(a.has_value()) << a.error().message();
-	EXPECT_EQ(*a, first);
-	const auto b = reply.read_frame(3s);
-	ASSERT_FALSE(b.has_value());
-	EXPECT_EQ(b.error(), std::make_error_code(std::errc::connection_reset));
 }

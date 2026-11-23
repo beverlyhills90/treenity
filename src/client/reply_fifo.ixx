@@ -7,6 +7,7 @@ import fifo;
 
 
 constexpr std::chrono::milliseconds poll_slice{50};
+constexpr std::chrono::milliseconds no_writer_slice{1};
 
 
 export class ReplyFifo {
@@ -14,7 +15,9 @@ export class ReplyFifo {
     	std::string created_path;
     	Fifo fifo{Permissons{.read = true, .owner = true}};
     	int fd = -1;
+        bool seen_bytes = false;
     	std::vector<std::byte> pending;
+
         std::optional<std::size_t> complete_frame_size() const {
              if (pending.size() < 5) return std::nullopt;
              std::uint32_t len = 0;
@@ -79,13 +82,18 @@ export class ReplyFifo {
                             return std::unexpected(e);
                         }
                 }
-                if(read.value() > 0) pending.insert(pending.end(),buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(read.value()));
+                if(read.value() > 0){
+                    seen_bytes = true;
+                    pending.insert(pending.end(),buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(read.value()));
+                }
                 else{
-                    if(pending.size() !=0 ) return std::unexpected(std::make_error_code(std::errc::connection_reset));
-                    else std::this_thread::sleep_for(time2wait);
+                    if (!pending.empty() || seen_bytes)
+                        return std::unexpected(std::make_error_code(std::errc::connection_reset));
+                    else std::this_thread::sleep_for(std::min(time2wait, no_writer_slice));
                 }
             }
     	}
+        auto expect_new_writer() -> void { seen_bytes = false; }
     
     	~ReplyFifo() = default;
 };
