@@ -146,10 +146,20 @@ target_sources(client_args_core
 target_compile_options(client_args_core PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(client_args_core PUBLIC validation_core)
 
+# client: its receive FIFO for RESPONSE/MSG frames (TODO 1.3)
+add_library(reply_fifo_core EXCLUDE_FROM_ALL)
+target_sources(reply_fifo_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/client/reply_fifo.ixx
+)
+target_compile_options(reply_fifo_core PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(reply_fifo_core PUBLIC fifo_core)
+
 add_executable(server src/server/main.cpp)
 add_executable(client src/client/main.cpp)
 target_link_libraries(server PRIVATE command_handler_core frame_core fifo_core logger_core)
-target_link_libraries(client PRIVATE common_core frame_core fifo_core validation_core request_sender_core client_args_core)
+target_link_libraries(client PRIVATE common_core frame_core fifo_core validation_core request_sender_core client_args_core reply_fifo_core)
 target_compile_options(server PRIVATE  -Wall -Wextra )#-Wconversion
 target_compile_options(client PRIVATE  -Wall -Wextra )
 
@@ -236,6 +246,9 @@ target_link_libraries(test_lock_file PRIVATE fifo_core GTest::gtest_main)
 add_executable(test_client_args EXCLUDE_FROM_ALL tests/test_client_args.cpp)
 target_compile_options(test_client_args PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(test_client_args PRIVATE client_args_core GTest::gtest_main)
+add_executable(test_reply_fifo EXCLUDE_FROM_ALL tests/test_reply_fifo.cpp)
+target_compile_options(test_reply_fifo PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(test_reply_fifo PRIVATE reply_fifo_core GTest::gtest_main)
 
 
 enable_testing()
@@ -258,3 +271,4 @@ gtest_discover_tests(test_ipc_paths TEST_PREFIX "IpcPaths." PROPERTIES TIMEOUT 1
 gtest_discover_tests(test_request_sender TEST_PREFIX "RequestSender." PROPERTIES TIMEOUT 20)
 gtest_discover_tests(test_lock_file TEST_PREFIX "LockFile." PROPERTIES TIMEOUT 10)
 gtest_discover_tests(test_client_args TEST_PREFIX "ClientArgs." PROPERTIES TIMEOUT 10)
+gtest_discover_tests(test_reply_fifo TEST_PREFIX "ReplyFifo." PROPERTIES TIMEOUT 20)
