@@ -156,10 +156,20 @@ target_sources(reply_fifo_core
 target_compile_options(reply_fifo_core PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(reply_fifo_core PUBLIC fifo_core)
 
+# client: `produce --raw` stdin records (TODO 1.3.5)
+add_library(raw_mode_core EXCLUDE_FROM_ALL)
+target_sources(raw_mode_core
+    PUBLIC
+    FILE_SET CXX_MODULES FILES
+    src/client/raw_mode.ixx
+)
+target_compile_options(raw_mode_core PRIVATE -Wall -Wextra -Wconversion)
+target_link_libraries(raw_mode_core PUBLIC common_core)
+
 add_executable(server src/server/main.cpp)
 add_executable(client src/client/main.cpp)
 target_link_libraries(server PRIVATE command_handler_core frame_core fifo_core logger_core)
-target_link_libraries(client PRIVATE common_core frame_core fifo_core validation_core request_sender_core client_args_core reply_fifo_core)
+target_link_libraries(client PRIVATE common_core frame_core fifo_core validation_core request_sender_core client_args_core reply_fifo_core raw_mode_core)
 target_compile_options(server PRIVATE  -Wall -Wextra )#-Wconversion
 target_compile_options(client PRIVATE  -Wall -Wextra )
 

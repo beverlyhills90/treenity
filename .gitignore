@@ -10,3 +10,5 @@ subjects/
 # Machine-specific editor paths; shared clangd settings live in .clangd.
 /.vscode/settings.json
 /.tools/
+aquarium
+fish
