@@ -238,6 +238,25 @@ private:
 					senders.remove(id);
 					return false;
 				}
+				auto journal = topic_res->get_journalptr();
+				auto client = client_map.find(subscribe_command.client_id);
+				if (!client.has_value()){
+					logger.log(Level::Error, "Command handler", std::format("Can not send history for {}",subscribe_command.client_id));
+					rollback_card(id, previous);
+					senders.remove(id);
+					return false;
+				}
+				auto offset = client.value().offset;
+				auto history = journal->repeat_history(offset, journal->next_offset(),subscribe_command.prefix);
+				for (const auto& h : history){
+					auto m = MSG{.offset=h.offset,.key=h.message.key,.value=h.message.value};
+					if(!chan->send(m.serialize())){
+						logger.log(Level::Error, "Command handler", std::format("Can not send history for {}",subscribe_command.client_id));
+						rollback_card(id, previous);
+						senders.remove(id);
+						return false;
+					}
+				}
 				return true;
 			},
 		};
