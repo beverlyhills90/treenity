@@ -18,7 +18,7 @@ export struct SubscribeArgs {
 
 export struct ProduceArgs {
 	std::string topic;
-	bool raw;
+	bool raw = false;        // --raw
 };
 
 export struct InfoArgs {
