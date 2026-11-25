@@ -18,6 +18,7 @@ export struct SubscribeArgs {
 
 export struct ProduceArgs {
 	std::string topic;
+	bool raw = false;        // --raw
 };
 
 export struct InfoArgs {
@@ -120,8 +121,16 @@ export std::expected<ClientArgs, std::string> parse_args(std::span<const std::st
         if (!topic_name) return std::unexpected(std::string{"Need topic name"});
         if (!validate_topic_name(std::string(*topic_name)))
             return std::unexpected(std::format("Invalid topic name {:?}: expected 1-32 characters from a-z A-Z 0-9 _ . -", *topic_name));
+        auto flag = next();
+        auto raw = false;
+       if (flag.has_value()) {
+           if (*flag == "--raw")
+               raw = true;
+           else
+               return std::unexpected(std::format("Unknown flag {:?}", *flag));
+       }
         if(!next())
-            return ClientArgs{.server_fifo = std::string{*main_fifo}, .command = ProduceArgs{.topic=std::string(*topic_name)}};
+            return ClientArgs{.server_fifo = std::string{*main_fifo}, .command = ProduceArgs{.topic=std::string(*topic_name),.raw=raw}};
         else
             return std::unexpected(std::string{"Invalid arg qty"});
     }

@@ -6,6 +6,7 @@ import protocol;
 import client_args;
 import reply_fifo;
 import request_sender;
+import raw_mode;
 
 constexpr std::chrono::milliseconds send_timeout{5000};
 constexpr std::chrono::milliseconds reply_timeout{5000};
@@ -40,6 +41,7 @@ std::vector<std::byte> commit_reqest(std::uint32_t offset,std::string client_id)
     return COMMIT{.reply_path = "", .client_id = client_id, .next_offset = offset + 1}.serialize();
 }
 
+
 std::optional<std::vector<std::byte>> produce_frame(const std::string& reply_path,const std::string& topic,const std::string& input){
 
     const auto pos = input.find(':');
@@ -49,7 +51,6 @@ std::optional<std::vector<std::byte>> produce_frame(const std::string& reply_pat
     if (key.size() + value.size() > 1024) return std::nullopt;
     return PRODUCE{.reply_path=reply_path,.topic=topic,.key=key,.value=value}.serialize();
 }
-
 
 std::string success_output(const ClientCommand& command, const RESPONSE& response){
     if (std::holds_alternative<CreateArgs>(command))
@@ -155,8 +156,12 @@ int main(int argc,char *argv[]){
                 auto msg = MSG::deserialize(answer.value());
                 if(!msg)
                     return 3;
-                //TODO raw
-                std::println("{}:{}",msg->key,msg->value);
+                if(subscribe->raw){
+                    write_raw_msg(std::cout,msg->offset,msg->key,msg->value);
+                }
+                else{
+                    std::println("{}:{}",msg->key,msg->value);
+                }
                 auto commit = commit_reqest(msg->offset, subscribe->client_id);
                 if (const auto sent = send_request(server_fifo, commit, send_timeout); !sent){
                     std::println(std::cerr, "Can not send the request to {:?}: {}", server_fifo, sent.error().message());
@@ -172,44 +177,92 @@ int main(int argc,char *argv[]){
     else if (auto produce = std::get_if<ProduceArgs>(&command)) {
         
         std::string line;
-        while (std::getline(std::cin, line)) {
-            auto frame = produce_frame(reply.path(),produce->topic,line);
-            if(!frame){
-                std::println(std::cerr, "Data is wrong");
-                continue;
-            }
-            if (const auto sent = send_request(server_fifo, *frame, send_timeout); !sent){
-                std::println(std::cerr, "Can not send the request to {:?}: {}", server_fifo, sent.error().message());
-                return 3;
-            }
-            reply.expect_new_writer();
-            const auto answer = reply.read_frame(reply_timeout);
-            if (!answer){
-                std::println(std::cerr, "No response from the server: {}", answer.error().message());
-                return 3;
-            }
-            const auto response_produce = RESPONSE::deserialize(*answer);
-            if (!response_produce){
-                std::println(std::cerr, "Invalid response from the server");
-                return 3;
-            }
-            const auto request_type = std::to_integer<std::uint8_t>(frame->front());
-            if (response_produce->request_type != request_type){
-                std::println(std::cerr, "The server answered request type {} instead of {}", response_produce->request_type, request_type);
-                return 3;
-            }
-
-            switch (response_produce->status){
-                case 0:
-                    break;
-                case 1:
-                case 2:
-                case 3:
-                    std::println(std::cerr, "{}", response_produce->text);
-                    return response_produce->status;
-                default:
-                    std::println(std::cerr, "Unknown response status {}", response_produce->status);
+        if (!produce->raw){
+            while (std::getline(std::cin, line)) {
+                auto frame = produce_frame(reply.path(),produce->topic,line);
+                if(!frame){
+                    std::println(std::cerr, "Data is wrong");
+                    continue;
+                }
+                if (const auto sent = send_request(server_fifo, *frame, send_timeout); !sent){
+                    std::println(std::cerr, "Can not send the request to {:?}: {}", server_fifo, sent.error().message());
                     return 3;
+                }
+                reply.expect_new_writer();
+                const auto answer = reply.read_frame(reply_timeout);
+                if (!answer){
+                    std::println(std::cerr, "No response from the server: {}", answer.error().message());
+                    return 3;
+                }
+                const auto response_produce = RESPONSE::deserialize(*answer);
+                if (!response_produce){
+                    std::println(std::cerr, "Invalid response from the server");
+                    return 3;
+                }
+                const auto request_type = std::to_integer<std::uint8_t>(frame->front());
+                if (response_produce->request_type != request_type){
+                    std::println(std::cerr, "The server answered request type {} instead of {}", response_produce->request_type, request_type);
+                    return 3;
+                }
+    
+                switch (response_produce->status){
+                    case 0:
+                        break;
+                    case 1:
+                    case 2:
+                    case 3:
+                        std::println(std::cerr, "{}", response_produce->text);
+                        return response_produce->status;
+                    default:
+                        std::println(std::cerr, "Unknown response status {}", response_produce->status);
+                        return 3;
+                }
+            }
+        }
+        else {
+            while (true) {
+                auto raw_rec = read_raw_record(std::cin);
+                if(!raw_rec){
+                    std::println(std::cerr, "{}", raw_rec.error());
+                    return 1;
+                }
+                if (!raw_rec.value()) {
+                    return 0;
+                }
+                auto frame = PRODUCE{.reply_path=reply_path,.topic=produce->topic,.key=raw_rec.value()->key,.value=raw_rec.value()->value}.serialize();
+                if (const auto sent = send_request(server_fifo, frame, send_timeout); !sent){
+                    std::println(std::cerr, "Can not send the request to {:?}: {}", server_fifo, sent.error().message());
+                    return 3;
+                }
+                reply.expect_new_writer();
+                const auto answer = reply.read_frame(reply_timeout);
+                if (!answer){
+                    std::println(std::cerr, "No response from the server: {}", answer.error().message());
+                    return 3;
+                }
+                const auto response_produce = RESPONSE::deserialize(*answer);
+                if (!response_produce){
+                    std::println(std::cerr, "Invalid response from the server");
+                    return 3;
+                }
+                const auto request_type = std::to_integer<std::uint8_t>(frame.front());
+                if (response_produce->request_type != request_type){
+                    std::println(std::cerr, "The server answered request type {} instead of {}", response_produce->request_type, request_type);
+                    return 3;
+                }
+    
+                switch (response_produce->status){
+                    case 0:
+                        break;
+                    case 1:
+                    case 2:
+                    case 3:
+                        std::println(std::cerr, "{}", response_produce->text);
+                        return response_produce->status;
+                    default:
+                        std::println(std::cerr, "Unknown response status {}", response_produce->status);
+                        return 3;
+                }
             }
         }
     
