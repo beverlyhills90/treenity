@@ -150,12 +150,15 @@ int main(int argc,char *argv[]){
             if (static_cast<std::uint8_t>(answer.value()[0]) == SHUTDOWN::type) {
                 if(SHUTDOWN::deserialize(answer.value()))
                     return 0;
+                std::println(std::cerr, "Invalid SHUTDOWN frame from the server");
                 return 3;
             }
             else if (static_cast<std::uint8_t>(answer.value()[0]) == MSG::type) {
                 auto msg = MSG::deserialize(answer.value());
-                if(!msg)
+                if(!msg){
+                    std::println(std::cerr, "Invalid MSG frame from the server");
                     return 3;
+                }
                 if(subscribe->raw){
                     write_raw_msg(std::cout,msg->offset,msg->key,msg->value);
                 }
