@@ -1,3 +1,5 @@
+*This project has been created as part of the 42 curriculum by ypopovyc, oldanyli.*
+
 # treenity
 
 ## Description
@@ -6,8 +8,9 @@ treenity is a small message queue in the spirit of Kafka, written in C++23.
 One **server** process keeps named **topics**. A **producer** appends
 `key:value` messages to a topic, and every **consumer** subscribed to that
 topic receives the messages whose key starts with its prefix. Each topic keeps
-its full history, so a consumer can start from offset 0, resume from the last
-offset it committed, or ask for any offset.
+its full history in memory until the server shuts down, so a consumer can
+start from offset 0, resume from the last offset it committed, or ask for any
+offset.
 
 All processes talk through named pipes (FIFOs) using a small binary protocol
 (see [PROTOCOL.md](PROTOCOL.md)). One `client` executable provides every
@@ -25,10 +28,15 @@ user command:
 
 ### Requirements
 
-- CMake 3.28 or newer and Ninja.
+- Make, Ninja 1.11 or newer, and CMake 4.4 (CI uses 4.4.3).
+  `CMakeLists.txt` declares 3.28 as the minimum, but the experimental
+  `import std` switch it sets is tied to the CMake version and only matches
+  CMake 4.4.
 - A compiler with C++23 modules and `import std`:
-  - Linux: GCC 15 or newer.
-  - macOS: Homebrew LLVM (`brew install llvm`); Apple clang cannot `import std`.
+  - Linux: GCC 16, as in CI (GCC 15 crashes building the std module with
+    UBSan).
+  - macOS: Xcode Command Line Tools and Homebrew LLVM (`brew install llvm`);
+    Apple clang cannot `import std`.
 - Internet access on the first configure: CMake downloads GoogleTest 1.17.0
   and nlohmann/json 3.12.0.
 
@@ -56,6 +64,22 @@ printf 'user.create:{"user":"reach"}\nuser.delete:{"user":"froz"}\n' \
     | ./client /tmp/treenity.server.1337 produce user_events
 ./client /tmp/treenity.server.1337 info client0
 ```
+
+The same demo without typing the path by hand: start `./server`, then paste
+this block into a second terminal and enter the FIFO path the server printed.
+
+```sh
+(
+    printf 'Paste the server FIFO path and press Enter: '
+    IFS= read -r fifo &&
+        ./client "$fifo" create events &&
+        printf '%s\n' 'user.created:Ada' 'order.placed:42' | ./client "$fifo" produce events &&
+        ./client "$fifo" subscribe events demo --prefix user. --offset 0
+)
+```
+
+The subscriber replays `user.created:Ada` and waits for new matches. Press
+Ctrl+C in each terminal to stop the subscriber, then the server.
 
 - **Text mode** (default): the producer reads one `key:value` per line; the
   key ends at the first `:`. The consumer prints `key:value` lines.
@@ -93,8 +117,9 @@ printf 'user.create:{"user":"reach"}\nuser.delete:{"user":"froz"}\n' \
   (`frame_parser`) and runs each request in the command handler. Requests are
   handled one at a time, so the topic registry and request ordering need no
   extra lock.
-- **One worker thread per topic** (`Topic`). It owns its prefix trie and is
-  the only writer of the topic's journal. Every change to a topic arrives as a
+- **One worker thread per topic** (`Topic`), so topics progress
+  independently of each other. It owns its prefix trie and is the only writer
+  of the topic's journal. Every change to a topic arrives as a
   command in the topic's queue: `Produce`, `Subscribe`, `Unsubscribe`. Because
   one thread handles them in order, a subscribe and a produce never interleave:
   history replay for a new subscriber runs inside the `Subscribe` command, so
@@ -210,8 +235,18 @@ Unit tests use GoogleTest and run under CTest.
 make test       # Debug build with ASan + UBSan, builds and runs every test
 make tsan       # the same tests under ThreadSanitizer (separate build-tsan/)
 make test-lock-file   # builds and runs one test executable (test_lock_file)
-ctest --test-dir build -R TrieTest --output-on-failure   # only the prefix tests
 ```
+
+The prefix-matching tests on their own:
+
+```sh
+make test-server   # builds testserv (trie, topic, protocol tests) and runs it
+ctest --test-dir build -R '^TrieTest[.]' --output-on-failure --no-tests=error
+```
+
+With Homebrew LLVM 22.1.8 on Intel macOS, the default Debug build can fail to
+link `test_ipc_paths` and `test_request_sender`; adding `-O1`
+(`make test SANITIZERS="-fsanitize=address,undefined -O1"`) fixed it locally.
 
 Prefix-matching tests live in `tests/test_trie.cpp`. They are built into the
 `testserv` executable, which links `server_core`, and are registered with
@@ -248,7 +283,10 @@ client argument parser.
 - [Trie (Wikipedia)](https://en.wikipedia.org/wiki/Trie),
   [FNV hash (Wikipedia)](https://en.wikipedia.org/wiki/Fowler%E2%80%93Noll%E2%80%93Vo_hash_function)
 - [GoogleTest user guide](https://google.github.io/googletest/),
-  [CMake: `import std`](https://www.kitware.com/import-std-in-cmake-3-30/)
+  [CMake: `import std`](https://www.kitware.com/import-std-in-cmake-3-30/),
+  [CMake: C++ modules](https://cmake.org/cmake/help/v4.4/manual/cmake-cxxmodules.7.html)
+- In this repository: [PROTOCOL.md](PROTOCOL.md) (wire format and protocol
+  proposal), [DEFENSE.md](DEFENSE.md) (contribution history)
 
 ### How AI was used
 
@@ -265,5 +303,7 @@ We used Claude (Claude Code) as an assistant:
   sanitizer builds, test targets) and end-to-end checks against the provided
   test binaries.
 - **Documentation:** a draft of this README, which we checked against the code.
+  Codex (OpenAI) then revised it against the subject, our contribution notes
+  and the implementation, and checked the commands.
 
 The design and the server and client code in `src/` are ours.
