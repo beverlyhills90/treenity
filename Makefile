@@ -1,4 +1,3 @@
-# C++23 is what CMakeLists.txt asks for; the subject wants the standard in CXXFLAGS.
 STD        := -std=c++23
 SANITIZERS := -fsanitize=address,undefined
 CXXFLAGS   := $(STD) $(SANITIZERS)
