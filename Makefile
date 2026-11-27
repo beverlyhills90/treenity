@@ -1,8 +1,11 @@
-CXXFLAGS   := -fsanitize=address,undefined
+# C++23 is what CMakeLists.txt asks for; the subject wants the standard in CXXFLAGS.
+STD        := -std=c++23
+SANITIZERS := -fsanitize=address,undefined
+CXXFLAGS   := $(STD) $(SANITIZERS)
 # ThreadSanitizer cannot be combined with ASan, so `make tsan` uses its own build dir.
 # No UBSan here: with GCC its runtime makes TSan report a false data race,
 # and `make test` already runs UBSan.
-TSAN_FLAGS := -fsanitize=thread -O1
+TSAN_FLAGS := $(STD) -fsanitize=thread -O1
 BUILD_TYPE := Debug
 
 # The compiler is picked from the OS, so every rule uses the same one
@@ -29,102 +32,66 @@ else
     COMPILER_FLAGS = -DCMAKE_CXX_COMPILER=$(GCC_CXX)
 endif
 
+TESTS := testserv testhashmap testfifo test_frame test_frame_dispatcher \
+    test_topic_registry test_subscriber_sender test_delivery test_logger \
+    test_command_handler test_sender_owner test_topic_unsubscribe \
+    test_ipc_paths test_request_sender test_lock_file test_client_args \
+    test_reply_fifo
+
+
 all: build/build.ninja
-	cmake --build build
-	mv build/server .
-	mv build/client .
+	cmake --build build --target server client
+	cp build/server build/client .
 
-server: build/build.ninja
-	cmake --build build --target server
-	mv build/server .
+server client: build/build.ninja
+	cmake --build build --target $@
+	cp build/$@ .
 
-validation: build/build.ninja
-	cmake --build build --target validation_core
 
-.PHONY: validation
+FLAGS_build      = $(CXXFLAGS)
+FLAGS_build-tsan = $(TSAN_FLAGS)
+CONFIG_OF        = $(BUILD_TYPE) $(FLAGS_$(1)) $(COMPILER_FLAGS)
 
-build/build.ninja: CMakeLists.txt Makefile
-	cmake -S . -B build -G Ninja \
+build/flags build-tsan/flags: FORCE
+	@mkdir -p $(@D)
+	@echo '$(call CONFIG_OF,$(@D))' | cmp -s - $@ \
+	    || echo '$(call CONFIG_OF,$(@D))' > $@
+
+build/build.ninja build-tsan/build.ninja: %/build.ninja: %/flags CMakeLists.txt Makefile
+	cmake -S . -B $* -G Ninja \
 	    -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
-	    -DCMAKE_CXX_FLAGS="$(CXXFLAGS)" \
+	    -DCMAKE_CXX_FLAGS="$(FLAGS_$*)" \
 	    $(COMPILER_FLAGS)
 
-clean:
-	rm -rf build build-tsan
-
-fclean: clean
-	rm -f server client
-
-re:
-	$(MAKE) fclean
-	$(MAKE) all
+# --- tests ---
 
 test: build/build.ninja
-	cmake --build build --target testserv testhashmap testfifo test_frame test_frame_dispatcher test_topic_registry test_subscriber_sender test_delivery test_logger test_command_handler test_sender_owner test_topic_unsubscribe test_ipc_paths test_request_sender test_lock_file test_client_args test_reply_fifo
+	cmake --build build --target $(TESTS)
 	ctest --test-dir build --output-on-failure --no-tests=error
 
-test-hashmap: build/build.ninja
-	cmake --build build --target testhashmap
-	./build/testhashmap
-
-test-fifo: build/build.ninja
-	cmake --build build --target testfifo
-	ctest --test-dir build --output-on-failure --no-tests=error -R '^FIFO[.]'
-
-test-frame-parser: build/build.ninja
-	cmake --build build --target test_frame
-	ctest --test-dir build --output-on-failure --no-tests=error -R '^FrameParser[.]'
-
-test-frame-dispatcher: build/build.ninja
-	cmake --build build --target test_frame_dispatcher
-	ctest --test-dir build --output-on-failure --no-tests=error -R '^FrameDispatcher[.]'
-
-test-topic-registry: build/build.ninja
-	cmake --build build --target test_topic_registry
-	ctest --test-dir build --output-on-failure --no-tests=error -R '^TopicRegistry[.]'
-
-test-command-handler: build/build.ninja
-	cmake --build build --target test_command_handler
-	ctest --test-dir build --output-on-failure --no-tests=error -R '^CommandHandler[.]'
-
-test-sender-owner: build/build.ninja
-	cmake --build build --target test_sender_owner
-	ctest --test-dir build --output-on-failure --no-tests=error -R '^SenderOwner[.]'
-
-test-ipc-paths: build/build.ninja
-	cmake --build build --target test_ipc_paths
-	ctest --test-dir build --output-on-failure --no-tests=error -R '^IpcPaths[.]'
-
-test-request-sender: build/build.ninja
-	cmake --build build --target test_request_sender
-	ctest --test-dir build --output-on-failure --no-tests=error -R '^RequestSender[.]'
-
-test-lock-file: build/build.ninja
-	cmake --build build --target test_lock_file
-
-test-client-args: build/build.ninja
-	cmake --build build --target test_client_args
-
-test-reply-fifo: build/build.ninja
-	cmake --build build --target test_reply_fifo
-	ctest --test-dir build --output-on-failure --no-tests=error -R '^LockFile[.]'
-
-test-topic-unsubscribe: build/build.ninja
-	cmake --build build --target test_topic_unsubscribe
-	ctest --test-dir build --output-on-failure --no-tests=error -R '^Unsubscribe[.]'
-
-build-tsan/build.ninja: CMakeLists.txt Makefile
-	cmake -S . -B build-tsan -G Ninja \
-	    -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
-	    -DCMAKE_CXX_FLAGS="$(TSAN_FLAGS)" \
-	    $(COMPILER_FLAGS)
-
 tsan: build-tsan/build.ninja
-	cmake --build build-tsan --target testserv testhashmap testfifo test_frame test_frame_dispatcher test_topic_registry test_subscriber_sender test_delivery test_logger test_command_handler test_sender_owner test_topic_unsubscribe test_ipc_paths test_request_sender test_lock_file test_client_args test_reply_fifo
+	cmake --build build-tsan --target $(TESTS)
 	ctest --test-dir build-tsan --output-on-failure --no-tests=error
 
-# old names, kept so `make mac` / `make re-mac` still work
-mac: all
-re-mac: re
+TEST_NAME_server       := testserv
+TEST_NAME_hashmap      := testhashmap
+TEST_NAME_fifo         := testfifo
+TEST_NAME_frame-parser := test_frame
 
-.PHONY: all server mac clean fclean re re-mac test test-hashmap test-fifo test-frame-parser test-frame-dispatcher test-topic-registry test-command-handler test-sender-owner test-topic-unsubscribe test-ipc-paths test-request-sender test-lock-file test-client-args test-reply-fifo tsan
+test-%: build/build.ninja
+	cmake --build build --target $(or $(TEST_NAME_$*),test_$(subst -,_,$*))
+	./build/$(or $(TEST_NAME_$*),test_$(subst -,_,$*))
+
+
+clean:
+	rm -rf build build-tsan server client
+
+fclean: clean
+
+re:
+	$(MAKE) clean
+	$(MAKE) all
+
+FORCE:
+
+.PHONY: all server client test tsan clean fclean re FORCE
