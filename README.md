@@ -37,8 +37,8 @@ user command:
 ```sh
 make            # builds ./server and ./client (Debug, ASan + UBSan)
 make re         # full rebuild
-make fclean     # removes the build directories and the binaries
-make BUILD_TYPE=Release CXXFLAGS=   # optimised build without sanitizers
+make clean      # removes the build directories and the binaries
+make BUILD_TYPE=Release SANITIZERS=   # optimised build without sanitizers
 ```
 
 The Makefile picks the compiler from the OS, so the same commands work on
@@ -209,6 +209,7 @@ Unit tests use GoogleTest and run under CTest.
 ```sh
 make test       # Debug build with ASan + UBSan, builds and runs every test
 make tsan       # the same tests under ThreadSanitizer (separate build-tsan/)
+make test-lock-file   # builds and runs one test executable (test_lock_file)
 ctest --test-dir build -R TrieTest --output-on-failure   # only the prefix tests
 ```
 
