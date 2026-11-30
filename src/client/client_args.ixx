@@ -32,6 +32,26 @@ export struct ClientArgs {
 	ClientCommand command;
 };
 
+// How each command is written (subject, chapter VII, Client).
+constexpr std::array<std::pair<std::string_view, std::string_view>, 5> command_usage{{
+	{"create",    "./client <ipc_identifier> create <topic_name>"},
+	{"list",      "./client <ipc_identifier> list"},
+	{"produce",   "./client <ipc_identifier> produce <topic_name> [--raw]"},
+	{"subscribe", "./client <ipc_identifier> subscribe <topic_name> <subscriber_name> [--prefix <prefix>] [--offset <offset>] [--raw]"},
+	{"info",      "./client <ipc_identifier> info <subscriber_name>"},
+}};
+
+// The correct form of `command`; every form when the command is missing or unknown.
+export std::string usage_for(std::string_view command){
+	for (const auto& [name, usage] : command_usage)
+		if (name == command)
+			return std::format("usage: {}", usage);
+	std::string all = "usage:";
+	for (const auto& [name, usage] : command_usage)
+		all += std::format("\n  {}", usage);
+	return all;
+}
+
 export std::expected<ClientArgs, std::string> parse_args(std::span<const std::string_view> args){
     auto it = args.begin();
     
