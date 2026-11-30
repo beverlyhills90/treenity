@@ -73,6 +73,7 @@ int main(int argc,char *argv[]){
     const auto res = parse_args(args);
     if(!res){
         std::println(std::cerr, "{}",res.error());
+        std::println(std::cerr, "{}", usage_for(args.size() > 1 ? args[1] : ""));
         return 1;
     }
     const auto& server_fifo = res->server_fifo;
