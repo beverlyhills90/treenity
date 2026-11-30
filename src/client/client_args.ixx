@@ -32,7 +32,6 @@ export struct ClientArgs {
 	ClientCommand command;
 };
 
-// How each command is written (subject, chapter VII, Client).
 constexpr std::array<std::pair<std::string_view, std::string_view>, 5> command_usage{{
 	{"create",    "./client <ipc_identifier> create <topic_name>"},
 	{"list",      "./client <ipc_identifier> list"},
@@ -41,7 +40,6 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 5> command_u
 	{"info",      "./client <ipc_identifier> info <subscriber_name>"},
 }};
 
-// The correct form of `command`; every form when the command is missing or unknown.
 export std::string usage_for(std::string_view command){
 	for (const auto& [name, usage] : command_usage)
 		if (name == command)
