@@ -324,9 +324,6 @@ namespace {
 
 class SubscribeHandlerTest : public testing::Test{
 protected:
-	// Reverse destruction order keeps the reader and client map alive until
-	// the topic and Sender workers have finished, then removes the directory.
-	// The logger is destroyed last: Senders and the handler hold references to it.
 	Logger logger{std::cerr};
 	TestDirectory directory;
 	Fifo reader{{.read = true, .owner = true}};
@@ -539,8 +536,6 @@ TEST_F(SubscribeHandlerTest, QueueFailureDoesNotCreateSubscription){
 	topic->stop();
 
 	handler.handle(make_request());
-	// The error is the first frame, so the client exits with 3 before it reads
-	// the SHUTDOWN that the dropped subscriber Sender writes after it.
 	auto expected = RESPONSE{
 		.request_type = SUBSCRIBE::type,
 		.status = 3,
@@ -552,9 +547,6 @@ TEST_F(SubscribeHandlerTest, QueueFailureDoesNotCreateSubscription){
 	expect_no_subscription();
 }
 
-// SenderOwner rejects new Senders only after it has been stopped, i.e. during the
-// server shutdown, when main already drops SUBSCRIBE. Two Senders write to the
-// FIFO here, so only the presence of the error is checked, not the frame order.
 TEST_F(SubscribeHandlerTest, SenderOwnerFailureDoesNotCreateSubscription){
 	senders.stop();
 	const auto request = make_request();
@@ -1121,4 +1113,203 @@ TEST_F(SubscribeHandlerTest, CleanupKeepsRegularFileGivenAsReplyPath){
 	senders.stop();   // whatever was written, the file must survive the cleanup
 	ipc_paths.remove_all();
 	EXPECT_TRUE(std::filesystem::is_regular_file(file));
+}
+
+namespace {
+
+class SubscribeOffsetTest : public SubscribeHandlerTest{
+protected:
+	Topic* topic = nullptr;
+	std::string second_path;
+
+	void SetUp() override{
+		SubscribeHandlerTest::SetUp();
+		if (HasFatalFailure())
+			return;
+		topic = registry.find_topic("events");
+		ASSERT_NE(topic, nullptr);
+	}
+
+	void open_second_reader(){
+		second_path = (directory.path / "second_reply").string();
+		const auto created = second_reader.create_channel(second_path);
+		ASSERT_TRUE(created.has_value()) << created.error().message();
+		const auto opened = second_reader.open_channel(second_path, true);
+		ASSERT_TRUE(opened.has_value()) << opened.error().message();
+	}
+
+	void produce(std::initializer_list<std::string_view> keys){
+		for (const auto key : keys)
+			ASSERT_TRUE(topic->send_command(Produce{.key = std::string{key}, .value = "v"}));
+	}
+
+	void subscribe(const std::string& client_id, std::optional<std::uint32_t> offset,
+	               const std::string& reply_path){
+		auto command = make_request();
+		command.client_id = client_id;
+		command.reply_path = reply_path;
+		command.has_offset = offset ? 1 : 0;
+		command.offset = offset.value_or(0);
+		handler.handle(command);
+		ASSERT_TRUE(is_active(client_id)) << client_id << " was not subscribed";
+	}
+
+	void subscribe(const std::string& client_id, std::optional<std::uint32_t> offset){
+		subscribe(client_id, offset, fifo_path);
+	}
+
+	void disconnect(const std::string& client_id){
+		handler.handle(DISCONNECT{.reply_path = "", .client_id = client_id});
+	}
+
+	static std::vector<std::byte> read_until_eof(Fifo& from){
+		std::vector<std::byte> received;
+		std::array<std::byte, 256> buffer{};
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+		while (std::chrono::steady_clock::now() < deadline){
+			const auto count = from.read_from_channel(buffer);
+			if (count.has_value() && *count == 0)
+				return received;
+			if (count.has_value()){
+				const auto bytes = std::span(buffer).first(*count);
+				received.insert(received.end(), bytes.begin(), bytes.end());
+				continue;
+			}
+			EXPECT_EQ(count.error(), std::make_error_code(std::errc::resource_unavailable_try_again));
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		ADD_FAILURE() << "No EOF on the subscriber FIFO.";
+		return received;
+	}
+
+	static std::vector<std::string> frames(std::span<const std::byte> bytes){
+		std::vector<std::string> out;
+		while (bytes.size() >= 5){
+			std::uint32_t len = 0;
+			for (std::size_t i = 0; i < 4; ++i)
+				len |= std::to_integer<std::uint32_t>(bytes[1 + i]) << (8 * i);
+			if (bytes.size() < 5 + std::size_t{len})
+				break;
+			const auto frame = bytes.first(5 + std::size_t{len});
+			const auto type = std::to_integer<std::uint8_t>(frame[0]);
+			if (type == MSG::type){
+				const auto msg = MSG::deserialize(frame);
+				out.push_back(msg ? std::format("MSG {} {}", msg->offset, msg->key) : "broken MSG");
+			}
+			else if (type == RESPONSE::type){
+				const auto response = RESPONSE::deserialize(frame);
+				out.push_back(response ? std::format("RESPONSE {}", response->status) : "broken RESPONSE");
+			}
+			else if (type == SHUTDOWN::type)
+				out.push_back(SHUTDOWN::deserialize(frame) ? "SHUTDOWN" : "broken SHUTDOWN");
+			else
+				out.push_back(std::format("unknown frame type {}", type));
+			bytes = bytes.subspan(5 + std::size_t{len});
+		}
+		if (!bytes.empty())
+			out.push_back(std::format("{} trailing bytes", bytes.size()));
+		return out;
+	}
+
+	std::vector<std::string> received(Fifo& from){
+		return frames(read_until_eof(from));
+	}
+
+	std::vector<std::string> received(){
+		return received(reader);
+	}
+};
+
+using Frames = std::vector<std::string>;
+
+}
+
+TEST_F(SubscribeOffsetTest, OffsetPastTheEndSkipsLiveMessagesBelowIt){
+	produce({"user.0", "user.1"});
+	subscribe("client0", 4);
+	produce({"user.2", "user.3", "user.4", "user.5"});
+	disconnect("client0");
+
+	EXPECT_EQ(received(), (Frames{"RESPONSE 0", "MSG 4 user.4", "MSG 5 user.5", "SHUTDOWN"}));
+}
+
+TEST_F(SubscribeOffsetTest, OffsetPastTheEndOfEmptyTopic){
+	subscribe("client0", 2);
+	produce({"user.0", "user.1", "user.2", "user.3"});
+	disconnect("client0");
+
+	EXPECT_EQ(received(), (Frames{"RESPONSE 0", "MSG 2 user.2", "MSG 3 user.3", "SHUTDOWN"}));
+}
+
+TEST_F(SubscribeOffsetTest, OffsetPastTheEndKeepsThePrefixFilter){
+	produce({"user.0"});
+	subscribe("client0", 3);   // prefix "user."
+	produce({"other.1", "user.2", "other.3", "user.4", "other.5"});
+	disconnect("client0");
+
+	EXPECT_EQ(received(), (Frames{"RESPONSE 0", "MSG 4 user.4", "SHUTDOWN"}));
+}
+
+TEST_F(SubscribeOffsetTest, ResumedOffsetPastTheEndSkipsLiveMessagesBelowIt){
+	ASSERT_TRUE(clients.insert("client0", saved_card()));
+	produce({"user.0", "user.1"});
+	subscribe("client0", std::nullopt);
+	produce({"user.2", "user.3", "user.4", "user.5", "user.6", "user.7", "user.8"});
+	disconnect("client0");
+
+	EXPECT_EQ(received(), (Frames{"RESPONSE 0", "MSG 7 user.7", "MSG 8 user.8", "SHUTDOWN"}));
+}
+
+TEST_F(SubscribeOffsetTest, OnlyTheSubscriberWithTheOffsetSkips){
+	ASSERT_NO_FATAL_FAILURE(open_second_reader());
+	subscribe("client0", 0);
+	subscribe("client1", 3, second_path);
+	produce({"user.0", "user.1", "user.2", "user.3", "user.4"});
+	disconnect("client0");
+	disconnect("client1");
+
+	EXPECT_EQ(received(reader), (Frames{"RESPONSE 0",
+		"MSG 0 user.0", "MSG 1 user.1", "MSG 2 user.2", "MSG 3 user.3", "MSG 4 user.4", "SHUTDOWN"}));
+	EXPECT_EQ(received(second_reader), (Frames{"RESPONSE 0", "MSG 3 user.3", "MSG 4 user.4", "SHUTDOWN"}));
+}
+
+
+TEST_F(SubscribeOffsetTest, NewClientGetsTheWholeHistoryThenLiveMessages){
+	produce({"user.0", "user.1"});
+	subscribe("client0", std::nullopt);
+	produce({"user.2"});
+	disconnect("client0");
+
+	EXPECT_EQ(received(), (Frames{"RESPONSE 0", "MSG 0 user.0", "MSG 1 user.1", "MSG 2 user.2", "SHUTDOWN"}));
+}
+
+TEST_F(SubscribeOffsetTest, OffsetInsideTheHistoryReplaysItThenLiveMessages){
+	produce({"user.0", "user.1", "user.2", "user.3"});
+	subscribe("client0", 2);
+	produce({"user.4"});
+	disconnect("client0");
+
+	EXPECT_EQ(received(), (Frames{"RESPONSE 0", "MSG 2 user.2", "MSG 3 user.3", "MSG 4 user.4", "SHUTDOWN"}));
+}
+
+TEST_F(SubscribeOffsetTest, OffsetAtTheEndGetsOnlyNewMessages){
+	produce({"user.0", "user.1"});
+	subscribe("client0", 2);
+	produce({"user.2", "user.3"});
+	disconnect("client0");
+
+	EXPECT_EQ(received(), (Frames{"RESPONSE 0", "MSG 2 user.2", "MSG 3 user.3", "SHUTDOWN"}));
+}
+
+TEST_F(SubscribeOffsetTest, LowerOffsetAfterDisconnectReplaysAgain){
+	subscribe("client0", 0);
+	produce({"user.0", "user.1", "user.2"});
+	disconnect("client0");
+	ASSERT_EQ(received(), (Frames{"RESPONSE 0", "MSG 0 user.0", "MSG 1 user.1", "MSG 2 user.2", "SHUTDOWN"}));
+
+	subscribe("client0", 1);
+	produce({"user.3"});
+	disconnect("client0");
+
+	EXPECT_EQ(received(), (Frames{"RESPONSE 0", "MSG 1 user.1", "MSG 2 user.2", "MSG 3 user.3", "SHUTDOWN"}));
 }

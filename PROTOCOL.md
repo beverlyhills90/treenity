@@ -220,9 +220,11 @@ does not repeat the size check.
    ones.
 4. The topic's own thread registers the subscriber. Only then does the
    server queue `RESPONSE` (status 0), followed by the history from the start
-   offset that matches the prefix, followed by live messages. All of them go
-   through one Sender thread, so they arrive in this order with no gap and no
-   duplicate.
+   offset that matches the prefix, followed by live messages. Live messages
+   also start at the start offset: when it is past the end of the topic, the
+   messages produced below it are skipped and delivery begins at that offset.
+   All of them go through one Sender thread, so they arrive in this order with
+   no gap and no duplicate.
 5. After printing a message at offset N, the client sends `COMMIT` with
    `next_offset = N + 1` through the **request** FIFO. The server stores it in
    the client's metadata; `INFO` and a later resubscription use it.

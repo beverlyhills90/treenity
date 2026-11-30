@@ -46,7 +46,7 @@ export class Topic {
                         .value=c->value}.serialize();
                     for (const auto& s : subs){
                         if(auto subscriber = subscribers.find(s);subscriber){
-                            if (subscriber->topic == name && subscriber->channel){
+                            if (subscriber->topic == name && subscriber->channel && subscriber->offset <= *offset){
                                 if(!subscriber->channel->send(msg))
                                     trie.remove(subscriber->prefix, s);
                             }
