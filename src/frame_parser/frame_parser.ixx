@@ -2,6 +2,8 @@ export module frame_parser;
 
 import std;
 
+export inline constexpr std::size_t max_request_frame_size = 8 * 1024;
+
 export class FrameParser {
     static constexpr std::size_t header_size = 5;
 
@@ -25,7 +27,7 @@ public:
         for (std::size_t i = 0; i < sizeof(payload_size); ++i)
             payload_size |= std::to_integer<std::uint32_t>(remaining[1 + i]) << (8 * i);
 
-        if (payload_size > std::numeric_limits<std::uint32_t>::max() - header_size)
+        if (payload_size > max_request_frame_size - header_size)
             return std::unexpected(std::errc::message_size);
         if (payload_size > remaining.size() - header_size)
             return std::nullopt;

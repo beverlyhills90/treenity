@@ -1,6 +1,7 @@
 #include <unistd.h>
 
 import std;
+import frame_parser;
 import sigint_handler;
 import protocol;
 import client_args;
@@ -83,6 +84,10 @@ int main(int argc,char *argv[]){
     const auto frame = request_frame(command, reply_path);
     if (!frame){
         std::println(std::cerr, "Wrong command");
+        return 1;
+    }
+    if (frame->size() > max_request_frame_size) {
+        std::println(std::cerr, "Request exceeds the {} byte frame limit.", max_request_frame_size);
         return 1;
     }
 

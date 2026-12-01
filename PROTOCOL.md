@@ -58,6 +58,10 @@ the incomplete bytes until the rest arrives.
 Every decoder checks that `len` matches the fields exactly: no missing bytes,
 no bytes left over.
 
+A request frame may be at most 8,192 bytes, including its five-byte header.
+The server checks this limit as soon as the header arrives. The client rejects
+an oversized request before writing it to the FIFO.
+
 ## Encoding of values
 
 | Value       | Bytes | Encoding |

@@ -115,3 +115,26 @@ TEST(FRAME_PARSER, RejectsLengthThatWouldWrapFrameSize){
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), std::errc::message_size);
 }
+
+TEST(FRAME_PARSER, EnforcesRequestSizeLimitFromTheHeader){
+    SUBSCRIBE request{
+        .reply_path = "/tmp/reply", .client_id = "client0", .topic = "events",
+        .prefix = "", .has_offset = 0, .offset = 0
+    };
+    request.prefix.resize(max_request_frame_size - request.serialize().size(), 'x');
+    const auto at_limit = request.serialize();
+    ASSERT_EQ(at_limit.size(), max_request_frame_size);
+
+    FrameParser parser;
+    parser.append(std::span{at_limit}.first(at_limit.size() - 1));
+    expect_incomplete(parser);
+    parser.append(std::span{at_limit}.last(1));
+    expect_frame(parser, at_limit);
+
+    request.prefix.push_back('x');
+    const auto above_limit = request.serialize();
+    parser.append(std::span{above_limit}.first(5));
+    const auto result = parser.next_frame();
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), std::errc::message_size);
+}

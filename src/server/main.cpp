@@ -52,8 +52,10 @@ std::expected<void, std::error_code> server_read_loop(Fifo& server_fifo,
     frame_parser.append(std::span{buffer}.first(*read_res));
     for (;;) {
         const auto next = frame_parser.next_frame();
-        if (!next)
+        if (!next) {
+            logger.log(Level::Error, "server read loop", "Request exceeds the maximum frame size.");
             return std::unexpected(std::make_error_code(next.error()));
+        }
         if (!*next)
             return {};
 
