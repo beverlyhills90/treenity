@@ -293,11 +293,12 @@ dead subscriber is dropped instead of blocking a topic. Both programs ignore
 | `reply_path` empty in a request that needs a response | logs it, drops the request |
 | a frame the server does not handle (`MSG`, `SHUTDOWN`, `RESPONSE`) | logs it, ignores it |
 | any request other than `COMMIT` during shutdown | logs it, ignores it |
-| a frame that cannot be decoded: unknown `type`, `len` that does not match the fields, `has_offset` other than 0 or 1 | logs it and exits with code 3 |
+| a complete frame that cannot be decoded: unknown `type`, fields that disagree with `len`, or `has_offset` other than 0 or 1 | logs it, discards the frame, and continues |
 
-The request FIFO is one byte stream shared by every client. After a broken
-frame the server cannot tell where the next frame starts, so it stops
-instead of guessing.
+The request FIFO is one byte stream shared by every client. Once a complete
+frame has been extracted, its contents can be rejected without losing the next
+frame. If the server cannot establish a frame boundary, it cannot reliably
+locate the next request.
 
 ### On a subscriber
 

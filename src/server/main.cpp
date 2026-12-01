@@ -60,8 +60,8 @@ std::expected<void, std::error_code> server_read_loop(Fifo& server_fifo,
         const auto frame = **next;
         const auto command = frame_dispatcher(frame);
         if (!command) {
-            logger.log(Level::Error, "server read loop", "Frame Dispatcher Error.");
-            return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+            logger.log(Level::Warn, "server read loop", "Discarding an invalid request frame.");
+            continue;
         }
         if (stopping && !std::holds_alternative<COMMIT>(*command)) {
             logger.log(Level::Info, "server read loop", std::format("Request type {} ignored: server is stopping", std::to_integer<int>(frame.front())));
