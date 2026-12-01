@@ -13,7 +13,7 @@ target_sources(channel_core
     FILE_SET CXX_MODULES FILES
     src/server/channels/cond_mx_channel.ixx
 )
-target_compile_options(channel_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(channel_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 
 add_library(server_core)
 target_sources(server_core
@@ -24,7 +24,7 @@ target_sources(server_core
     src/server/commands.ixx
     src/server/topic.ixx
 )
-target_compile_options(server_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(server_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 # topic delivery looks subscribers up in the hashmap and builds MSG frames
 target_link_libraries(server_core PUBLIC hashmap_core common_core channel_core logger_core)
 
@@ -37,7 +37,7 @@ target_sources(common_core
     src/common/protocol_type.ixx
     src/common/protocol.ixx
 )
-target_compile_options(common_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(common_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 
 add_library(validation_core)
 target_sources(validation_core
@@ -45,7 +45,7 @@ target_sources(validation_core
     FILE_SET CXX_MODULES FILES
     src/validation/validation.ixx
 )
-target_compile_options(validation_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(validation_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 
 add_library(topic_registry_core)
 target_sources(topic_registry_core
@@ -53,7 +53,7 @@ target_sources(topic_registry_core
     FILE_SET CXX_MODULES FILES
     src/server/topics/topic_registry.ixx
 )
-target_compile_options(topic_registry_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(topic_registry_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(topic_registry_core PUBLIC server_core common_core validation_core)
 
 # logging thread: callers push records into a channel, one thread writes them out
@@ -63,7 +63,7 @@ target_sources(logger_core
     FILE_SET CXX_MODULES FILES
     src/logger/logger.ixx
 )
-target_compile_options(logger_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(logger_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(logger_core PUBLIC channel_core)
 
 # server: reply/delivery FIFOs opened for clients, removed on exit (TODO 3)
@@ -73,7 +73,7 @@ target_sources(ipc_paths_core
     FILE_SET CXX_MODULES FILES
     src/server/ipc_paths.ixx
 )
-target_compile_options(ipc_paths_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(ipc_paths_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 
 add_library(command_handler_core)
 target_sources(command_handler_core
@@ -81,7 +81,7 @@ target_sources(command_handler_core
     FILE_SET CXX_MODULES FILES
     src/server/command_handler.ixx
 )
-target_compile_options(command_handler_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(command_handler_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(command_handler_core
     PUBLIC topic_registry_core hashmap_core subscriber_sender_core sender_owner_core ipc_paths_core
     PRIVATE nlohmann_json::nlohmann_json
@@ -95,7 +95,7 @@ target_sources(fifo_core
     src/fifo/sigint_handler.ixx
     src/fifo/lock_file.ixx
 )
-target_compile_options(fifo_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(fifo_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 
 add_library(frame_core EXCLUDE_FROM_ALL)
 target_sources(frame_core
@@ -103,7 +103,7 @@ target_sources(frame_core
     FILE_SET CXX_MODULES FILES
     src/frame_parser/frame_parser.ixx
 )
-target_compile_options(frame_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(frame_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(frame_core PUBLIC fifo_core)
 
 # per-subscriber sender: channel -> frame -> subscriber FIFO
@@ -113,7 +113,7 @@ target_sources(subscriber_sender_core
     FILE_SET CXX_MODULES FILES
     src/server/subscriber_sender.ixx
 )
-target_compile_options(subscriber_sender_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(subscriber_sender_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(subscriber_sender_core PUBLIC server_core common_core fifo_core)
 
 # owner thread: the only place where subscriber Senders are kept and destroyed
@@ -123,7 +123,7 @@ target_sources(sender_owner_core
     FILE_SET CXX_MODULES FILES
     src/server/sender_owner.ixx
 )
-target_compile_options(sender_owner_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(sender_owner_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(sender_owner_core PUBLIC subscriber_sender_core)
 
 # client: sends one request frame to the main FIFO under flock on <main_fifo>.lock (TODO 1)
@@ -133,7 +133,7 @@ target_sources(request_sender_core
     FILE_SET CXX_MODULES FILES
     src/client/request_sender.ixx
 )
-target_compile_options(request_sender_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(request_sender_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(request_sender_core PUBLIC fifo_core)
 
 # client: parses argv into a command (TODO 1.3)
@@ -143,7 +143,7 @@ target_sources(client_args_core
     FILE_SET CXX_MODULES FILES
     src/client/client_args.ixx
 )
-target_compile_options(client_args_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(client_args_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(client_args_core PUBLIC validation_core)
 
 # client: its receive FIFO for RESPONSE/MSG frames (TODO 1.3)
@@ -153,7 +153,7 @@ target_sources(reply_fifo_core
     FILE_SET CXX_MODULES FILES
     src/client/reply_fifo.ixx
 )
-target_compile_options(reply_fifo_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(reply_fifo_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(reply_fifo_core PUBLIC fifo_core)
 
 # client: `produce --raw` stdin records (TODO 1.3.5)
@@ -163,15 +163,15 @@ target_sources(raw_mode_core
     FILE_SET CXX_MODULES FILES
     src/client/raw_mode.ixx
 )
-target_compile_options(raw_mode_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(raw_mode_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(raw_mode_core PUBLIC common_core)
 
 add_executable(server src/server/main.cpp)
 add_executable(client src/client/main.cpp)
 target_link_libraries(server PRIVATE command_handler_core frame_core fifo_core logger_core)
 target_link_libraries(client PRIVATE common_core frame_core fifo_core validation_core request_sender_core client_args_core reply_fifo_core raw_mode_core)
-target_compile_options(server PRIVATE  -Wall -Wextra )#-Wconversion
-target_compile_options(client PRIVATE  -Wall -Wextra )
+target_compile_options(server PRIVATE  -Wall -Wextra -Wno-unused -Wno-unused-parameter )#-Wconversion
+target_compile_options(client PRIVATE  -Wall -Wextra -Wno-unused -Wno-unused-parameter )
 
 add_library(hashmap_core EXCLUDE_FROM_ALL)
 target_sources(hashmap_core
@@ -180,7 +180,7 @@ target_sources(hashmap_core
     src/hash_map/bucket.ixx
     src/hash_map/map.ixx
 )
-target_compile_options(hashmap_core PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(hashmap_core PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 
 include(FetchContent)
 FetchContent_Declare(nlohmann_json
@@ -194,70 +194,70 @@ add_executable(
   testserv EXCLUDE_FROM_ALL tests/test_trie.cpp tests/test_channel.cpp tests/test_msg_log.cpp
   tests/test_topic.cpp tests/test_protocol.cpp tests/test_protocol_deserialize.cpp
   )
-target_compile_options(testserv PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(testserv PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(testserv PRIVATE server_core common_core GTest::gtest_main)
 
 add_executable(testhashmap EXCLUDE_FROM_ALL tests/test_hash_map.cpp)
-target_compile_options(testhashmap PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(testhashmap PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(testhashmap PRIVATE hashmap_core GTest::gtest_main)
 
 add_executable(testfifo EXCLUDE_FROM_ALL tests/test_fifo.cpp)
-target_compile_options(testfifo PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(testfifo PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(testfifo PRIVATE fifo_core GTest::gtest)
 
 
 add_executable(test_frame EXCLUDE_FROM_ALL tests/test_frame_parser.cpp)
-target_compile_options(test_frame PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_frame PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_frame PRIVATE frame_core common_core GTest::gtest_main)
 
 add_executable(test_frame_dispatcher EXCLUDE_FROM_ALL tests/test_frame_dispatcher.cpp)
-target_compile_options(test_frame_dispatcher PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_frame_dispatcher PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_frame_dispatcher PRIVATE frame_core common_core GTest::gtest_main)
 
 add_executable(test_topic_registry EXCLUDE_FROM_ALL tests/test_topic_registry.cpp)
-target_compile_options(test_topic_registry PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_topic_registry PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_topic_registry PRIVATE topic_registry_core GTest::gtest_main)
 
 add_executable(test_delivery EXCLUDE_FROM_ALL tests/test_delivery.cpp)
-target_compile_options(test_delivery PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_delivery PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_delivery PRIVATE server_core GTest::gtest_main)
 
 add_executable(test_topic_unsubscribe EXCLUDE_FROM_ALL tests/test_topic_unsubscribe.cpp)
-target_compile_options(test_topic_unsubscribe PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_topic_unsubscribe PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_topic_unsubscribe PRIVATE server_core GTest::gtest_main)
 
 add_executable(test_logger EXCLUDE_FROM_ALL tests/test_logger.cpp)
-target_compile_options(test_logger PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_logger PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_logger PRIVATE logger_core GTest::gtest_main)
 
 add_executable(test_subscriber_sender EXCLUDE_FROM_ALL tests/test_subscriber_sender.cpp)
-target_compile_options(test_subscriber_sender PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_subscriber_sender PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_subscriber_sender PRIVATE subscriber_sender_core GTest::gtest_main)
 
 add_executable(test_command_handler EXCLUDE_FROM_ALL tests/test_command_handler.cpp)
-target_compile_options(test_command_handler PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_command_handler PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_command_handler PRIVATE command_handler_core nlohmann_json::nlohmann_json GTest::gtest_main)
 
 add_executable(test_sender_owner EXCLUDE_FROM_ALL tests/test_sender_owner.cpp)
-target_compile_options(test_sender_owner PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_sender_owner PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_sender_owner PRIVATE sender_owner_core GTest::gtest_main)
 
 add_executable(test_ipc_paths EXCLUDE_FROM_ALL tests/test_ipc_paths.cpp)
-target_compile_options(test_ipc_paths PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_ipc_paths PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_ipc_paths PRIVATE ipc_paths_core GTest::gtest_main)
 
 add_executable(test_request_sender EXCLUDE_FROM_ALL tests/test_request_sender.cpp)
-target_compile_options(test_request_sender PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_request_sender PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_request_sender PRIVATE request_sender_core GTest::gtest_main)
 
 add_executable(test_lock_file EXCLUDE_FROM_ALL tests/test_lock_file.cpp)
-target_compile_options(test_lock_file PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_lock_file PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_lock_file PRIVATE fifo_core GTest::gtest_main)
 add_executable(test_client_args EXCLUDE_FROM_ALL tests/test_client_args.cpp)
-target_compile_options(test_client_args PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_client_args PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_client_args PRIVATE client_args_core GTest::gtest_main)
 add_executable(test_reply_fifo EXCLUDE_FROM_ALL tests/test_reply_fifo.cpp)
-target_compile_options(test_reply_fifo PRIVATE -Wall -Wextra -Wconversion)
+target_compile_options(test_reply_fifo PRIVATE -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wconversion)
 target_link_libraries(test_reply_fifo PRIVATE reply_fifo_core GTest::gtest_main)
 
 
