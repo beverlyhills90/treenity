@@ -34,9 +34,11 @@ void expect_dispatch(const T& command){
 TEST(FRAME_DISPATCHER, BasicTest){
 	FrameParser parser;
 	const auto bytes = std::as_bytes(std::span(msg_frame));
-	const auto result = parser.read_bytes(bytes);
+	parser.append(bytes);
+	const auto result = parser.next_frame();
 	ASSERT_TRUE(result.has_value());
-	auto dispatcher_result = frame_dispatcher(result.value());
+	ASSERT_TRUE(result->has_value());
+	auto dispatcher_result = frame_dispatcher(**result);
 	ASSERT_TRUE(dispatcher_result.has_value());
 	ASSERT_TRUE(std::holds_alternative<MSG>(dispatcher_result.value()));
 	const MSG expected{.offset = 0, .key = "a", .value = "hello"};
@@ -111,7 +113,36 @@ TEST(FRAME_DISPATCHER, Response){
 }
 
 TEST(FRAME_DISPATCHER, EMPTY_INPUT){
-	FrameParser parser;
 	auto dispatcher_result = frame_dispatcher(std::span<std::byte>{});
 	EXPECT_EQ(dispatcher_result, std::nullopt);
+}
+
+TEST(FRAME_DISPATCHER, RejectedFramesLeaveTheNextRequestIntact){
+	auto unknown = SHUTDOWN{}.serialize();
+	unknown.front() = std::byte{0};
+	const auto malformed = SUBSCRIBE{
+		.reply_path = "/tmp/reply", .client_id = "client0", .topic = "events",
+		.prefix = "", .has_offset = 2, .offset = 0
+	}.serialize();
+	const LIST request{.reply_path = "/tmp/reply"};
+	const auto valid = request.serialize();
+	auto input = unknown;
+	input.insert(input.end(), malformed.begin(), malformed.end());
+	input.insert(input.end(), valid.begin(), valid.end());
+
+	FrameParser parser;
+	parser.append(input);
+	for (int i = 0; i < 2; ++i) {
+		const auto frame = parser.next_frame();
+		ASSERT_TRUE(frame.has_value());
+		ASSERT_TRUE(frame->has_value());
+		EXPECT_FALSE(frame_dispatcher(**frame).has_value());
+	}
+	const auto frame = parser.next_frame();
+	ASSERT_TRUE(frame.has_value());
+	ASSERT_TRUE(frame->has_value());
+	const auto decoded = frame_dispatcher(**frame);
+	ASSERT_TRUE(decoded.has_value());
+	ASSERT_TRUE(std::holds_alternative<LIST>(*decoded));
+	EXPECT_EQ(std::get<LIST>(*decoded), request);
 }

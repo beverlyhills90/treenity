@@ -1,64 +1,57 @@
-module;
-import std;
-import fifo;
-
 export module frame_parser;
 
-struct ParsingError{
-	bool error;
-	std::error_code code;
-	std::size_t bytes_written;
+import std;
 
-};
+export inline constexpr std::size_t max_request_frame_size = 8 * 1024;
 
-export class FrameParser{
-private:
-	std::vector<std::byte> pending;
-	std::vector<std::byte> commands;
-	std::size_t pos = 0;
-	bool got_frame = false;
+export class FrameParser {
+    using Clock = std::chrono::steady_clock;
 
-	std::uint8_t u8(){
-        std::uint8_t v = 0;
-        v |= std::uint8_t(pending[pos++]);
-        return v;
-    }
-    std::uint32_t u32(){
-        std::uint32_t v = 0;
-        for (std::size_t i = 0; i < 4; ++i){
-            v |= std::uint32_t(pending[pos + i]) << (8 * i);
-        }
-        pos += 4;
-        return v;
-    }
+    static constexpr std::size_t header_size = 5;
+    static constexpr std::chrono::seconds assembly_timeout{5};
 
-	void check_frame(){
-		pos = 0;
-		if (pending.size() < 5)
-			return;
-		u8();
-		auto const payload_size = u32();
-		std::uint32_t total_size = payload_size + 5;
-		if (pending.size() >= 5 + payload_size){
-			commands.insert(commands.end(), pending.begin(), pending.begin() + total_size);
-			pending.erase(pending.begin(), pending.begin() + total_size);
-			got_frame = true;
-			check_frame();
-		}
-		return;
-	}
+    std::vector<std::byte> pending;
+    std::size_t consumed = 0;
+    Clock::time_point last_read;
+    std::optional<Clock::time_point> deadline;
 
-	void clear(){
-		commands.clear();
-		got_frame = false;
-	}
 public:
-	std::expected<std::span<std::byte>, int> read_bytes(std::span<const std::byte> buffer){
-		clear();
-		pending.insert(pending.end(), buffer.begin(), buffer.end());
-		check_frame();
-		if (got_frame)
-			return commands;
-		return std::unexpected(-1);
-	}
+    void append(std::span<const std::byte> bytes, Clock::time_point received_at = Clock::now()){
+        if (bytes.empty())
+            return;
+        if (consumed == pending.size())
+            deadline = received_at + assembly_timeout;
+        last_read = received_at;
+        pending.erase(pending.begin(), pending.begin() + static_cast<std::ptrdiff_t>(consumed));
+        consumed = 0;
+        pending.insert(pending.end(), bytes.begin(), bytes.end());
+    }
+
+    auto pending_deadline() const -> std::optional<Clock::time_point>{
+        return deadline;
+    }
+
+    // A returned frame is valid until the next append.
+    auto next_frame() -> std::expected<std::optional<std::span<std::byte>>, std::errc>{
+        const auto remaining = std::span{pending}.subspan(consumed);
+        if (remaining.size() < header_size)
+            return std::nullopt;
+
+        std::uint32_t payload_size = 0;
+        for (std::size_t i = 0; i < sizeof(payload_size); ++i)
+            payload_size |= std::to_integer<std::uint32_t>(remaining[1 + i]) << (8 * i);
+
+        if (payload_size > max_request_frame_size - header_size)
+            return std::unexpected(std::errc::message_size);
+        if (payload_size > remaining.size() - header_size)
+            return std::nullopt;
+
+        const auto frame = remaining.first(header_size + static_cast<std::size_t>(payload_size));
+        consumed += frame.size();
+        if (consumed == pending.size())
+            deadline.reset();
+        else
+            deadline = last_read + assembly_timeout;
+        return frame;
+    }
 };

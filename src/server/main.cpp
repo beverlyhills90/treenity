@@ -18,14 +18,8 @@ import sender_owner;
 import ipc_paths;
 import lock_file;
 
+enum class ShutdownReason { signal, request_stream_error };
 
-std::uint32_t u32(const std::uint32_t pos, std::span<std::byte> buffer){
-    std::uint32_t v = 0;
-    for (std::size_t i = 0; i < 4; ++i){
-        v |= std::uint32_t(buffer[pos + i]) << (8 * i);
-    }
-    return v;
-}
 
 void dispatch_server_frame(const Frame &command, ServerRequestHandler &command_handler, Logger& logger){
     std::visit([&command_handler,&logger](const auto& value){
@@ -41,7 +35,6 @@ void dispatch_server_frame(const Frame &command, ServerRequestHandler &command_h
 std::expected<void, std::error_code> server_read_loop(Fifo& server_fifo,
                             FrameParser& frame_parser, ServerRequestHandler& command_handler,Logger& logger,bool stopping){
     std::array<std::byte, 4096> buffer;
-    std::uint32_t pos = 0;
     const auto read_res = server_fifo.read_from_channel(buffer);
     if (!read_res.has_value()){
         const auto error = read_res.error();
@@ -58,30 +51,28 @@ std::expected<void, std::error_code> server_read_loop(Fifo& server_fifo,
         logger.log(Level::Error, "server read loop", std::format("Reading error from server fifo: {}", error.message()));
         return std::unexpected(error);
     }
-    //get bytes from buf and construct frame
-    const auto bytes = std::span{buffer}.first(read_res.value());
-    const auto frames = frame_parser.read_bytes(bytes);
-
-    if (frames.has_value()){
-        //loop while frames
-        while (pos < frames.value().size()){
-            const auto frame_size = u32(pos+1, frames.value());
-            auto frame = frames.value().subspan(pos, frame_size + 5);
-            const auto command = frame_dispatcher(frame);
-            if (!command.has_value()){
-                logger.log(Level::Error, "server read loop", "Frame Dispatcher Error.");
-                return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-            }
-            if(stopping && !std::holds_alternative<COMMIT>(command.value())) {
-                logger.log(Level::Info, "server read loop", std::format("Request type {} ignored: server is stopping", std::to_integer<int>(frame[0])));
-                pos = pos + frame_size + 5;
-                continue;
-            }
-            dispatch_server_frame(command.value(), command_handler, logger);
-            pos = pos + frame_size + 5;
+    frame_parser.append(std::span{buffer}.first(*read_res));
+    for (;;) {
+        const auto next = frame_parser.next_frame();
+        if (!next) {
+            logger.log(Level::Error, "server read loop", "Request exceeds the maximum frame size.");
+            return std::unexpected(std::make_error_code(next.error()));
         }
+        if (!*next)
+            return {};
+
+        const auto frame = **next;
+        const auto command = frame_dispatcher(frame);
+        if (!command) {
+            logger.log(Level::Warn, "server read loop", "Discarding an invalid request frame.");
+            continue;
+        }
+        if (stopping && !std::holds_alternative<COMMIT>(*command)) {
+            logger.log(Level::Info, "server read loop", std::format("Request type {} ignored: server is stopping", std::to_integer<int>(frame.front())));
+            continue;
+        }
+        dispatch_server_frame(*command, command_handler, logger);
     }
-    return {};
 }
 
 int main(){
@@ -139,59 +130,78 @@ int main(){
         .events = POLLIN,
         .revents = 0
     };
-    int poll_result;
-    bool stopping = false;
-    std::chrono::steady_clock::time_point deadline;
+    using Clock = std::chrono::steady_clock;
+    using Milliseconds = std::chrono::milliseconds;
+    std::optional<Clock::time_point> shutdown_deadline;
+    int exit_code = 0;
     std::atomic<bool> done{false};
     std::jthread stop_thread;
-    int poll_wait = 200;
-    while(true){
-        poll_result = poll(&fds, 1, poll_wait);
-        if (stopping && done.load()){
-            break;
+
+    auto begin_shutdown = [&](ShutdownReason reason) {
+        if (reason == ShutdownReason::request_stream_error) {
+            exit_code = 3;
+            fds.fd = -1;
+            main_fifo.close_channel();
+            secondary_fifo.close_channel();
         }
-        if (stopping && std::chrono::steady_clock::now() >= deadline){
+        if (shutdown_deadline)
+            return;
+
+        command_handler.begin_shutdown();
+        shutdown_deadline = Clock::now() + std::chrono::seconds(5);
+        registry.stop_all();
+        stop_thread = std::jthread([&senders, &done] {
+            senders.stop();
+            done.store(true);
+        });
+    };
+
+    while (true) {
+        const auto frame_deadline = fds.fd >= 0 ? frame_parser.pending_deadline() : std::nullopt;
+        auto poll_wait = Milliseconds{shutdown_deadline ? 50 : 200};
+        if (frame_deadline) {
+            const auto time_left = std::chrono::ceil<Milliseconds>(*frame_deadline - Clock::now());
+            poll_wait = std::clamp(time_left, Milliseconds::zero(), poll_wait);
+        }
+        const int poll_result = poll(&fds, 1, static_cast<int>(poll_wait.count()));
+        const int poll_error = poll_result < 0 ? errno : 0;
+        const auto now = Clock::now();
+        if (shutdown_deadline && done.load())
+            break;
+        if (shutdown_deadline && now >= *shutdown_deadline) {
             logger.log(Level::Warn, "Main thread", "Shutdown did not finish within the 5 s deadline");
             break;
         }
-        if (sigint_stop_requested() && !stopping){
-            stopping = true;
-            command_handler.begin_shutdown();
-            deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-            logger.log(Level::Info, "Main thread", "Keyboard Interrupt... Clean up started");
-            registry.stop_all();
-            poll_wait = 50;
-            stop_thread = std::jthread([&senders,&done](){
-                senders.stop();
-                done.store(true);
-            });
+        if (frame_deadline && now >= *frame_deadline) {
+            logger.log(Level::Error, "Main thread", "Timed out waiting for an incomplete request frame.");
+            begin_shutdown(ShutdownReason::request_stream_error);
+            continue;
         }
-        if (poll_result > 0){
-            if (fds.revents & POLLIN){
-                const auto read_res = server_read_loop(main_fifo, frame_parser, command_handler,logger,stopping);
-                if(!read_res){
-                    logger.log(Level::Error, "Main thread(server endpoint reader)", "fatal error on read");
-                    return 3;
+        if (sigint_stop_requested() && !shutdown_deadline) {
+            logger.log(Level::Info, "Main thread", "Keyboard Interrupt... Clean up started");
+            begin_shutdown(ShutdownReason::signal);
+        }
+        if (fds.fd < 0)
+            continue;
+
+        if (poll_result > 0) {
+            if (fds.revents & POLLIN) {
+                const auto read_res = server_read_loop(main_fifo, frame_parser, command_handler,
+                                                       logger, shutdown_deadline.has_value());
+                if (!read_res) {
+                    begin_shutdown(ShutdownReason::request_stream_error);
+                    continue;
                 }
             }
-            if (fds.revents & POLLERR){
-                logger.log(Level::Error, "Main thread(server endpoint reader)", "Error on the channel");
-                return 3;
+            if (fds.revents & (POLLERR | POLLNVAL)) {
+                logger.log(Level::Error, "Main thread(server endpoint reader)", "Request FIFO poll error.");
+                begin_shutdown(ShutdownReason::request_stream_error);
             }
-            if (fds.revents & POLLNVAL){
-                logger.log(Level::Error, "Main thread(server endpoint reader)", "Incorrect fd");
-                return 3;
-            }
+        } else if (poll_result < 0 && poll_error != EINTR) {
+            logger.log(Level::Error, "Main thread(server endpoint reader)", std::format("Poll Error: {}", std::error_code{poll_error, std::generic_category()}.message()));
+            begin_shutdown(ShutdownReason::request_stream_error);
         }
-        if (poll_result == -1){
-            const int error = errno;
-            if (error != EINTR){
-                logger.log(Level::Error, "Main thread(server endpoint reader)", std::format("Poll Error: {}", std::error_code{error, std::generic_category()}.message()));
-                return 3;
-            }
-        }
-
     }
 
-    return 0;
+    return exit_code;
 }

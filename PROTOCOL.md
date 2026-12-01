@@ -58,6 +58,10 @@ the incomplete bytes until the rest arrives.
 Every decoder checks that `len` matches the fields exactly: no missing bytes,
 no bytes left over.
 
+A request frame may be at most 8,192 bytes, including its five-byte header.
+The server checks this limit as soon as the header arrives. The client rejects
+an oversized request before writing it to the FIFO.
+
 ## Encoding of values
 
 | Value       | Bytes | Encoding |
@@ -293,11 +297,18 @@ dead subscriber is dropped instead of blocking a topic. Both programs ignore
 | `reply_path` empty in a request that needs a response | logs it, drops the request |
 | a frame the server does not handle (`MSG`, `SHUTDOWN`, `RESPONSE`) | logs it, ignores it |
 | any request other than `COMMIT` during shutdown | logs it, ignores it |
-| a frame that cannot be decoded: unknown `type`, `len` that does not match the fields, `has_offset` other than 0 or 1 | logs it and exits with code 3 |
+| a complete frame that cannot be decoded: unknown `type`, fields that disagree with `len`, or `has_offset` other than 0 or 1 | logs it, discards the frame, and continues |
+| a request header declares a frame larger than 8,192 bytes | stops reading the request FIFO and shuts down with code 3 |
+| a partial request is still incomplete five seconds after its first bytes arrive | stops reading the request FIFO and shuts down with code 3 |
 
-The request FIFO is one byte stream shared by every client. After a broken
-frame the server cannot tell where the next frame starts, so it stops
-instead of guessing.
+The request FIFO is one byte stream shared by every client. Once a complete
+frame has been extracted, its contents can be rejected without losing the next
+frame. If the server loses the frame boundary, it closes the request FIFO and
+uses the shutdown path to notify subscribers with `SHUTDOWN` and remove its IPC
+files. A client waiting for a response that never arrives reports an IPC error
+with exit code 3. The deadline bounds how long the server waits for a partial
+frame. Bytes from different writers can still appear to complete one frame if
+they arrive before the deadline.
 
 ### On a subscriber
 
