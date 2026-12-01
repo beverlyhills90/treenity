@@ -34,9 +34,11 @@ void expect_dispatch(const T& command){
 TEST(FRAME_DISPATCHER, BasicTest){
 	FrameParser parser;
 	const auto bytes = std::as_bytes(std::span(msg_frame));
-	const auto result = parser.read_bytes(bytes);
+	parser.append(bytes);
+	const auto result = parser.next_frame();
 	ASSERT_TRUE(result.has_value());
-	auto dispatcher_result = frame_dispatcher(result.value());
+	ASSERT_TRUE(result->has_value());
+	auto dispatcher_result = frame_dispatcher(**result);
 	ASSERT_TRUE(dispatcher_result.has_value());
 	ASSERT_TRUE(std::holds_alternative<MSG>(dispatcher_result.value()));
 	const MSG expected{.offset = 0, .key = "a", .value = "hello"};

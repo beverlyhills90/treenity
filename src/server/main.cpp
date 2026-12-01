@@ -19,14 +19,6 @@ import ipc_paths;
 import lock_file;
 
 
-std::uint32_t u32(const std::uint32_t pos, std::span<std::byte> buffer){
-    std::uint32_t v = 0;
-    for (std::size_t i = 0; i < 4; ++i){
-        v |= std::uint32_t(buffer[pos + i]) << (8 * i);
-    }
-    return v;
-}
-
 void dispatch_server_frame(const Frame &command, ServerRequestHandler &command_handler, Logger& logger){
     std::visit([&command_handler,&logger](const auto& value){
         if constexpr (requires {command_handler.handle(value);}) {
@@ -41,7 +33,6 @@ void dispatch_server_frame(const Frame &command, ServerRequestHandler &command_h
 std::expected<void, std::error_code> server_read_loop(Fifo& server_fifo,
                             FrameParser& frame_parser, ServerRequestHandler& command_handler,Logger& logger,bool stopping){
     std::array<std::byte, 4096> buffer;
-    std::uint32_t pos = 0;
     const auto read_res = server_fifo.read_from_channel(buffer);
     if (!read_res.has_value()){
         const auto error = read_res.error();
@@ -58,30 +49,26 @@ std::expected<void, std::error_code> server_read_loop(Fifo& server_fifo,
         logger.log(Level::Error, "server read loop", std::format("Reading error from server fifo: {}", error.message()));
         return std::unexpected(error);
     }
-    //get bytes from buf and construct frame
-    const auto bytes = std::span{buffer}.first(read_res.value());
-    const auto frames = frame_parser.read_bytes(bytes);
+    frame_parser.append(std::span{buffer}.first(*read_res));
+    for (;;) {
+        const auto next = frame_parser.next_frame();
+        if (!next)
+            return std::unexpected(std::make_error_code(next.error()));
+        if (!*next)
+            return {};
 
-    if (frames.has_value()){
-        //loop while frames
-        while (pos < frames.value().size()){
-            const auto frame_size = u32(pos+1, frames.value());
-            auto frame = frames.value().subspan(pos, frame_size + 5);
-            const auto command = frame_dispatcher(frame);
-            if (!command.has_value()){
-                logger.log(Level::Error, "server read loop", "Frame Dispatcher Error.");
-                return std::unexpected(std::make_error_code(std::errc::invalid_argument));
-            }
-            if(stopping && !std::holds_alternative<COMMIT>(command.value())) {
-                logger.log(Level::Info, "server read loop", std::format("Request type {} ignored: server is stopping", std::to_integer<int>(frame[0])));
-                pos = pos + frame_size + 5;
-                continue;
-            }
-            dispatch_server_frame(command.value(), command_handler, logger);
-            pos = pos + frame_size + 5;
+        const auto frame = **next;
+        const auto command = frame_dispatcher(frame);
+        if (!command) {
+            logger.log(Level::Error, "server read loop", "Frame Dispatcher Error.");
+            return std::unexpected(std::make_error_code(std::errc::invalid_argument));
         }
+        if (stopping && !std::holds_alternative<COMMIT>(*command)) {
+            logger.log(Level::Info, "server read loop", std::format("Request type {} ignored: server is stopping", std::to_integer<int>(frame.front())));
+            continue;
+        }
+        dispatch_server_frame(*command, command_handler, logger);
     }
-    return {};
 }
 
 int main(){

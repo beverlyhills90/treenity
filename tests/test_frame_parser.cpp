@@ -27,113 +27,91 @@ const std::string msg_frame_with_null =
 		"hel\0lo"s;
 const std::string shutdown_frame = "\x08\x00\x00\x00\x00"s;
 
+namespace {
+
+void expect_frame(FrameParser& parser, std::span<const std::byte> expected){
+    const auto result = parser.next_frame();
+    ASSERT_TRUE(result.has_value());
+    ASSERT_TRUE(result->has_value());
+    EXPECT_TRUE(std::ranges::equal(**result, expected));
+}
+
+void expect_incomplete(FrameParser& parser){
+    const auto result = parser.next_frame();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_FALSE(result->has_value());
+}
+
+}
+
 TEST(FRAME_PARSER, BasicTest){
-
-
-	const std::string input = msg_frame + shutdown_frame;
-
-	FrameParser parser;
-	const auto bytes = std::as_bytes(std::span(input));
-	const auto result = parser.read_bytes(bytes);
-	ASSERT_TRUE(result.has_value());
-	EXPECT_EQ(result->size(), bytes.size());
-	EXPECT_TRUE(std::ranges::equal(*result, bytes));
+    const auto input = msg_frame + shutdown_frame;
+    FrameParser parser;
+    parser.append(std::as_bytes(std::span(input)));
+    expect_frame(parser, std::as_bytes(std::span(msg_frame)));
+    expect_frame(parser, std::as_bytes(std::span(shutdown_frame)));
+    expect_incomplete(parser);
 }
 
 TEST(FRAME_PARSER, PartInput){
-	const std::string input = msg_frame + shutdown_frame;
-	FrameParser parser;
-	const auto msg_bytes = std::as_bytes(std::span(msg_frame));
-	const auto shutdown_bytes = std::as_bytes(std::span(shutdown_frame));
-	int pos = 0;
-	std::expected<std::span<std::byte>, int> res;
-	while(true){
-		const auto bytes = std::as_bytes(std::span(input.data() + pos,1));
-		pos++;
-		res = parser.read_bytes(bytes);
-		if(res.has_value())
-			break;
-	}
-	EXPECT_EQ(res->size(), msg_bytes.size());
-	EXPECT_TRUE(std::ranges::equal(*res, msg_bytes));
-
-	while(true){
-		const auto bytes = std::as_bytes(std::span(input.data() + pos,5));
-;
-		res = parser.read_bytes(bytes);
-		if(res.has_value())
-			break;
-	}
-	EXPECT_EQ(res->size(), shutdown_bytes.size());
-	EXPECT_TRUE(std::ranges::equal(*res, shutdown_bytes));
+    FrameParser parser;
+    const auto bytes = std::as_bytes(std::span(msg_frame));
+    for (std::size_t i = 0; i + 1 < bytes.size(); ++i) {
+        parser.append(bytes.subspan(i, 1));
+        expect_incomplete(parser);
+    }
+    parser.append(bytes.last(1));
+    expect_frame(parser, bytes);
 }
 
-
 TEST(FRAME_PARSER, ErrorTest){
-	FrameParser parser;
-	const std::string input = msg_frame + shutdown_frame;
-
-	const auto bytes = std::as_bytes(std::span(input.data(), 5));
-	const auto res = parser.read_bytes(bytes);
-	EXPECT_EQ(res.error(), -1);
-	EXPECT_FALSE(res.has_value());
+    FrameParser parser;
+    parser.append(std::as_bytes(std::span(msg_frame)).first(5));
+    expect_incomplete(parser);
 }
 
 TEST(FRAME_PARSER, PARTIAL_MESSAGE_SAVE){
-	FrameParser parser;
-	const std::string input = msg_frame_with_null + msg_frame;
-	const auto msg_bytes = std::as_bytes(std::span(msg_frame));
-	const auto null_bytes = std::as_bytes(std::span(msg_frame_with_null));
-	int pos = 0;
-	std::expected<std::span<std::byte>, int> res;
-	while(true){
-		const auto bytes = std::as_bytes(std::span(input.data() + pos, 25));
-		pos += 25;
-		res = parser.read_bytes(bytes);
-		if (res.has_value())
-			break;
-	}
-	EXPECT_EQ(res->size(), null_bytes.size());
-	EXPECT_TRUE(std::ranges::equal(*res, null_bytes));
-	const auto bytes = std::as_bytes(std::span(input.data(), 0));
-	res = parser.read_bytes(bytes);
-	EXPECT_EQ(res.error(), -1);
-	while(true){
-		const auto bytes = std::as_bytes(std::span(input.data() + pos, 22));
-		pos += 22;
-		res = parser.read_bytes(bytes);
-		if (res.has_value())
-			break;
-	}
-	EXPECT_EQ(res->size(), msg_bytes.size());
-	EXPECT_TRUE(std::ranges::equal(*res, msg_bytes));
+    const auto input = msg_frame_with_null + msg_frame;
+    const auto bytes = std::as_bytes(std::span(input));
+    const auto split = msg_frame_with_null.size() + 3;
+    FrameParser parser;
+    parser.append(bytes.first(split));
+    expect_frame(parser, std::as_bytes(std::span(msg_frame_with_null)));
+    expect_incomplete(parser);
+
+    parser.append(bytes.subspan(split));
+    expect_frame(parser, std::as_bytes(std::span(msg_frame)));
+    expect_incomplete(parser);
 }
 
 TEST(FRAME_PARSER, LongPayload){
-	FrameParser parser;
-	MSG message{
-		.offset = 0,
-		.key = "a",
-		.value = std::string(300, 'x')
-	};
-	auto msg = message.serialize();
-	const auto bytes = std::span(msg);
-	auto res = parser.read_bytes(bytes);
-	ASSERT_TRUE(res.has_value());
-	EXPECT_EQ(res->size(), bytes.size());
-	EXPECT_TRUE(std::ranges::equal(*res, bytes));
+    const auto msg = MSG{.offset = 0, .key = "a", .value = std::string(300, 'x')}.serialize();
+    FrameParser parser;
+    parser.append(msg);
+    expect_frame(parser, msg);
 }
 
 TEST(FRAME_PARSER, StressTest){
-	FrameParser parser;
-	std::string input;
-	input.reserve(10000 * msg_frame.size());
-	for (int i = 0; i < 10000; i++){
-		input += msg_frame;
-	}
-	const auto bytes = std::as_bytes(std::span(input));
-	const auto res = parser.read_bytes(bytes);
-	ASSERT_TRUE(res.has_value());
-	EXPECT_EQ(res->size(), bytes.size());
-	EXPECT_TRUE(std::ranges::equal(*res, bytes));
+    std::string input;
+    input.reserve(10000 * msg_frame.size());
+    for (int i = 0; i < 10000; ++i)
+        input += msg_frame;
+
+    FrameParser parser;
+    parser.append(std::as_bytes(std::span(input)));
+    const auto bytes = std::as_bytes(std::span(msg_frame));
+    for (int i = 0; i < 10000; ++i)
+        ASSERT_NO_FATAL_FAILURE(expect_frame(parser, bytes));
+    expect_incomplete(parser);
+}
+
+TEST(FRAME_PARSER, RejectsLengthThatWouldWrapFrameSize){
+    auto frame = SHUTDOWN{}.serialize();
+    std::ranges::fill(std::span{frame}.subspan(1), std::byte{0xff});
+    FrameParser parser;
+    parser.append(frame);
+
+    const auto result = parser.next_frame();
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), std::errc::message_size);
 }

@@ -1,64 +1,37 @@
-module;
-import std;
-import fifo;
-
 export module frame_parser;
 
-struct ParsingError{
-	bool error;
-	std::error_code code;
-	std::size_t bytes_written;
+import std;
 
-};
+export class FrameParser {
+    static constexpr std::size_t header_size = 5;
 
-export class FrameParser{
-private:
-	std::vector<std::byte> pending;
-	std::vector<std::byte> commands;
-	std::size_t pos = 0;
-	bool got_frame = false;
+    std::vector<std::byte> pending;
+    std::size_t consumed = 0;
 
-	std::uint8_t u8(){
-        std::uint8_t v = 0;
-        v |= std::uint8_t(pending[pos++]);
-        return v;
-    }
-    std::uint32_t u32(){
-        std::uint32_t v = 0;
-        for (std::size_t i = 0; i < 4; ++i){
-            v |= std::uint32_t(pending[pos + i]) << (8 * i);
-        }
-        pos += 4;
-        return v;
-    }
-
-	void check_frame(){
-		pos = 0;
-		if (pending.size() < 5)
-			return;
-		u8();
-		auto const payload_size = u32();
-		std::uint32_t total_size = payload_size + 5;
-		if (pending.size() >= 5 + payload_size){
-			commands.insert(commands.end(), pending.begin(), pending.begin() + total_size);
-			pending.erase(pending.begin(), pending.begin() + total_size);
-			got_frame = true;
-			check_frame();
-		}
-		return;
-	}
-
-	void clear(){
-		commands.clear();
-		got_frame = false;
-	}
 public:
-	std::expected<std::span<std::byte>, int> read_bytes(std::span<const std::byte> buffer){
-		clear();
-		pending.insert(pending.end(), buffer.begin(), buffer.end());
-		check_frame();
-		if (got_frame)
-			return commands;
-		return std::unexpected(-1);
-	}
+    void append(std::span<const std::byte> bytes){
+        pending.erase(pending.begin(), pending.begin() + static_cast<std::ptrdiff_t>(consumed));
+        consumed = 0;
+        pending.insert(pending.end(), bytes.begin(), bytes.end());
+    }
+
+    // A returned frame is valid until the next append.
+    auto next_frame() -> std::expected<std::optional<std::span<std::byte>>, std::errc>{
+        const auto remaining = std::span{pending}.subspan(consumed);
+        if (remaining.size() < header_size)
+            return std::nullopt;
+
+        std::uint32_t payload_size = 0;
+        for (std::size_t i = 0; i < sizeof(payload_size); ++i)
+            payload_size |= std::to_integer<std::uint32_t>(remaining[1 + i]) << (8 * i);
+
+        if (payload_size > std::numeric_limits<std::uint32_t>::max() - header_size)
+            return std::unexpected(std::errc::message_size);
+        if (payload_size > remaining.size() - header_size)
+            return std::nullopt;
+
+        const auto frame = remaining.first(header_size + static_cast<std::size_t>(payload_size));
+        consumed += frame.size();
+        return frame;
+    }
 };
