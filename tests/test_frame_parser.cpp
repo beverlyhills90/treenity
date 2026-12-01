@@ -138,3 +138,38 @@ TEST(FRAME_PARSER, EnforcesRequestSizeLimitFromTheHeader){
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), std::errc::message_size);
 }
+
+TEST(FRAME_PARSER, MoreBytesDoNotExtendTheDeadline){
+    using namespace std::chrono_literals;
+    const auto start = std::chrono::steady_clock::time_point{};
+    const auto bytes = std::as_bytes(std::span(msg_frame));
+    FrameParser parser;
+    EXPECT_EQ(parser.pending_deadline(), std::nullopt);
+
+    parser.append(bytes.first(2), start);
+    expect_incomplete(parser);
+    EXPECT_EQ(parser.pending_deadline(), start + 5s);
+
+    parser.append(bytes.subspan(2, 4), start + 4s);
+    expect_incomplete(parser);
+    EXPECT_EQ(parser.pending_deadline(), start + 5s);
+
+    parser.append(bytes.subspan(6), start + 4s);
+    expect_frame(parser, bytes);
+    EXPECT_EQ(parser.pending_deadline(), std::nullopt);
+}
+
+TEST(FRAME_PARSER, NextPartialFrameStartsItsOwnDeadline){
+    using namespace std::chrono_literals;
+    const auto start = std::chrono::steady_clock::time_point{};
+    const auto input = msg_frame + shutdown_frame;
+    const auto bytes = std::as_bytes(std::span(input));
+    FrameParser parser;
+
+    parser.append(bytes.first(2), start);
+    expect_incomplete(parser);
+    parser.append(bytes.subspan(2, msg_frame.size()), start + 2s);
+    expect_frame(parser, bytes.first(msg_frame.size()));
+    expect_incomplete(parser);
+    EXPECT_EQ(parser.pending_deadline(), start + 7s);
+}
